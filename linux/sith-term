@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# sith-term          run the Sith OS terminal server here
+# sith-term ensure   start it in the background unless it already runs (for widgets and shells)
+# sith-term link     hand the app its key over adb
+here=$(dirname "$(readlink -f "$0")")
+up() { (exec 3<>/dev/tcp/127.0.0.1/7718) 2>/dev/null; }
+case "${1:-}" in
+  ensure) up || { setsid python3 -I "$here/sith-term.py" >/dev/null 2>&1 </dev/null & sleep .6; }; up && echo up || echo down ;;
+  link) t=$(cat ~/.config/sith/term-token) || exit 1
+        adb -s "$(adb devices | awk 'NR>1&&$2=="device"{print $1;exit}')" shell "am broadcast -n com.sith.os/.LinkReceiver --es token $t" | grep -q 'result=1' && echo linked || { echo "not linked"; exit 1; } ;;
+  *) exec python3 -I "$here/sith-term.py" ;;
+esac
