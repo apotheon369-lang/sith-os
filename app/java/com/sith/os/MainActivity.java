@@ -39,7 +39,8 @@ public class MainActivity extends Activity implements Host {
     private final Map<View, Character> from = new HashMap<>();
     private Root root; private Wallpaper wall; private HomePager pager; private Dock dock; private ImageView sigil;
     private TermSheet term;
-    private int top, bottom; private boolean seen;
+    private static int lastTop, lastBottom; // known before the first layout of a restarted home
+    private int top = lastTop, bottom = lastBottom; private boolean seen;
     private final BroadcastReceiver packages = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { reload(); } };
 
     @Override protected void onCreate(Bundle b) {
@@ -68,7 +69,7 @@ public class MainActivity extends Activity implements Host {
     }
     private void insets(WindowInsets in) {
         int t = in.getStableInsetTop(), m = in.getStableInsetBottom();
-        if (t != top || m != bottom) { top = t; bottom = m; place(); }
+        if (t != top || m != bottom) { top = lastTop = t; bottom = lastBottom = m; place(); }
     }
     private void place() {
         int dockH = T.dp(84), side = T.dp(14), gap = T.dp(10), sig = T.dp(48);
@@ -94,6 +95,12 @@ public class MainActivity extends Activity implements Host {
     private void handle(Intent i) {
         if (i != null && i.hasExtra("open")) open(i.getStringExtra("open"));
     }
+    /** Terminal sessions a restart of the launcher would end. */
+    int sessions() { return term == null ? 0 : term.alive(); }
+    /** Starts home over in the new look, back in the Forge. */
+    void reforge() {
+        Apps.reset(); NoticeCenter.META_CACHE.evictAll(); setIntent(new Intent(this, MainActivity.class).putExtra("open", "forge")); recreate();
+    }
     /** Opens a part by name; the app's shortcuts and tests use it. */
     private void open(String n) {
         if (n == null) return;
@@ -105,6 +112,7 @@ public class MainActivity extends Activity implements Host {
             case "search": show(new SearchSheet(this, this), 't'); break;
             case "settings": show(new SettingsSheet(this, this), 'b'); break;
             case "system": show(new SystemSheet(this, this), 'b'); break;
+            case "forge": show(new ForgeSheet(this, this), 'b'); break;
             case "power": show(new PowerSheet(this, this), 'b'); break;
             case "albums": show(new AlbumVault(this, this), 'b'); break;
             case "holocron": show(new Holocron(this, this), 'b'); break;
@@ -119,7 +127,7 @@ public class MainActivity extends Activity implements Host {
     }
     @Override protected void onStart() { super.onStart(); seen = true; for (View v : lives()) ((Live) v).onShow(); }
     @Override protected void onStop() { seen = false; for (View v : lives()) ((Live) v).onHide(); super.onStop(); }
-    @Override protected void onDestroy() { unregisterReceiver(packages); io.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { unregisterReceiver(packages); io.shutdown(); if (term != null) term.closeAll(); super.onDestroy(); }
     @Override public void onBackPressed() {
         if (!sheets.isEmpty()) {
             View v = sheets.get(sheets.size() - 1);

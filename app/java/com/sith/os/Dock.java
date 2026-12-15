@@ -154,8 +154,8 @@ final class Dock extends LinearLayout implements Live {
         new Thread(new Runnable() {
             @Override public void run() {
                 Drawable loaded = null;
-                try (InputStream in = appCtx.getAssets().open("icons/terminal.png")) {
-                    Bitmap bmp = BitmapFactory.decodeStream(in);
+                try {
+                    Bitmap bmp = Apps.asset(appCtx, "terminal"); // in the theme's color
                     if (bmp != null) loaded = new BitmapDrawable(appCtx.getResources(), bmp);
                 } catch (Exception ignored) {
                 }

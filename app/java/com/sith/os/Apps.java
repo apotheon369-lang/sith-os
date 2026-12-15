@@ -52,15 +52,15 @@ final class Apps {
             if (sith) label = sentence(label);
             boolean sys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
             App a = new App(pkg, r.activityInfo.name, label.isEmpty() ? pkg : label, sith, sys);
-            synchronized (CACHE) { a.icon = CACHE.get(a.key()); }
+            synchronized (CACHE) { a.icon = CACHE.get(T.theme.name + a.key()); }
             if (a.icon == null) {
                 Bitmap b = ART.containsKey(pkg) ? asset(c, ART.get(pkg)) : null;
                 if (b == null) {
-                    if (plate == null) plate = asset(c, "plate");
-                    b = forge(plate, r.loadIcon(pm));
+                    if (plate == null) plate = raw(c, "plate");
+                    b = tint(forge(plate, r.loadIcon(pm)));
                 }
                 a.icon = new BitmapDrawable(c.getResources(), b);
-                synchronized (CACHE) { CACHE.put(a.key(), a.icon); }
+                synchronized (CACHE) { CACHE.put(T.theme.name + a.key(), a.icon); }
             }
             out.add(a);
         }
@@ -73,7 +73,17 @@ final class Apps {
         if (t.isEmpty()) return s;
         return t.equals(t.toUpperCase()) && t.length() > 1 ? t.charAt(0) + t.substring(1).toLowerCase() : Character.toUpperCase(t.charAt(0)) + t.substring(1);
     }
-    static Bitmap asset(Context c, String name) {
+    /** Forgets the icons of the theme before. */
+    static void reset() { synchronized (CACHE) { CACHE.clear(); } }
+    static Bitmap asset(Context c, String name) { return tint(raw(c, name)); }
+    private static Bitmap tint(Bitmap b) {
+        ColorMatrixColorFilter f = Forge.icons(T.theme);
+        if (b == null || f == null) return b;
+        Bitmap o = Bitmap.createBitmap(b.getWidth(), b.getHeight(), Bitmap.Config.ARGB_8888);
+        Paint p = new Paint(); p.setColorFilter(f); new Canvas(o).drawBitmap(b, 0, 0, p);
+        return o;
+    }
+    private static Bitmap raw(Context c, String name) {
         try (InputStream in = c.getAssets().open("icons/" + name + ".png")) {
             Bitmap b = BitmapFactory.decodeStream(in);
             return Bitmap.createScaledBitmap(b, S, S, true);

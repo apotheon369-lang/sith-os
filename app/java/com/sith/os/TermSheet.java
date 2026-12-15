@@ -878,6 +878,10 @@ final class TermSheet extends FrameLayout implements Live {
         host.toast("Omalauncher is not installed");
     }
 
+    /** Sessions still running. */
+    int alive() { int n = 0; for (Tab t : tabs) if (t.started && t.state == TermClient.UP) n++; return n; }
+    /** Ends every session: the launcher is going away. */
+    void closeAll() { for (Tab t : tabs) if (t.client != null) t.client.close(); }
     private static final class Tab {
         String title;
         String command;

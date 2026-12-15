@@ -76,7 +76,7 @@ final class NoticeCenter extends FrameLayout implements Live {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService ICON_EXEC = Executors.newSingleThreadExecutor();
-    private static final LruCache<String, AppMeta> META_CACHE = new LruCache<>(64);
+    static final LruCache<String, AppMeta> META_CACHE = new LruCache<>(64);
     private static final SimpleDateFormat SHORT_DATE = new SimpleDateFormat("MMM d", Locale.getDefault());
 
     private final Host host;

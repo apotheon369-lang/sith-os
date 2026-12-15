@@ -12,19 +12,28 @@ import android.widget.TextView;
 
 /** The look: colors, type, shapes, touch feedback. Every view uses these and nothing else. */
 final class T {
-    static final int VOID = 0xFF070204, CARD = 0xFF14070B, RAISED = 0xFF1F0A11, LINE = 0xFF3D101B,
-            CRIMSON = 0xFFE0122F, EMBER = 0xFFFF5468, BLOOD = 0xFF7A0A1C, INK = 0xFFF8ECEE, DIM = 0xFFA98089, GREEN = 0xFF4FD08A;
+    /** Set by init from the theme; CRIMSON is the accent whatever its color. Never copy one into a static. */
+    static int VOID, CARD, RAISED, LINE, CRIMSON, EMBER, BLOOD, INK, DIM;
+    static final int GREEN = 0xFF4FD08A;
+    static Forge.Theme theme = Forge.THEMES[0];
+    static { wear(theme); }
+    private static void wear(Forge.Theme t) {
+        theme = t; VOID = t.dark; CARD = t.card; RAISED = t.raised; LINE = t.line; CRIMSON = t.accent; EMBER = t.ember; BLOOD = t.blood; INK = t.ink; DIM = t.dim;
+    }
     /** iOS-like ease out. */
     static final TimeInterpolator OUT = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
-    private static Typeface title, body, rune, mono;
+    private static Typeface title, head, body, rune, mono;
     private static float density = 1;
 
     static void init(Context c) {
         density = c.getResources().getDisplayMetrics().density;
-        title = font(c, "orbitron-700.ttf"); body = font(c, "chakrapetch-400.ttf");
-        rune = font(c, "ulkrim-runes.ttf"); mono = font(c, "mono.ttf");
+        Store s = new Store(c); wear(Forge.theme(s.get(Forge.THEME, "")));
+        title = Forge.face(c, s.get(Forge.SLOTS[0], ""), font(c, "orbitron-700.ttf"));
+        head = Forge.face(c, s.get(Forge.SLOTS[1], ""), font(c, "orbitron-700.ttf"));
+        body = Forge.face(c, s.get(Forge.SLOTS[2], ""), font(c, "chakrapetch-400.ttf"));
+        mono = Forge.face(c, s.get(Forge.SLOTS[3], ""), font(c, "mono.ttf")); rune = font(c, "ulkrim-runes.ttf");
     }
-    private static Typeface font(Context c, String f) {
+    static Typeface font(Context c, String f) {
         try { return Typeface.createFromAsset(c.getAssets(), "fonts/" + f); } catch (Exception e) { return Typeface.MONOSPACE; }
     }
     static Typeface title() { return title; }
@@ -44,13 +53,13 @@ final class T {
     }
     /** The 3D plate: lit from above, with a thin line. */
     static GradientDrawable plate(float radiusDp) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF2B0D16, 0xFF14070B, 0xFF0D0407});
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, theme.plate);
         g.setCornerRadius(dp(radiusDp)); g.setStroke(Math.max(1, dp(1)), LINE);
         return g;
     }
     /** The active, crimson plate. */
     static GradientDrawable hot(float radiusDp) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFF52A45, 0xFFC80D28, 0xFF8E0A1E});
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, theme.hot);
         g.setCornerRadius(dp(radiusDp));
         return g;
     }
@@ -60,7 +69,7 @@ final class T {
         return t;
     }
     static TextView heading(Context c, String s, float sp) {
-        TextView t = text(c, s, sp, INK); t.setTypeface(title);
+        TextView t = text(c, s, sp, INK); t.setTypeface(sp >= 24 ? title : head); // page titles, then section headings
         return t;
     }
     /** Shrinks a little while pressed, like iOS, then runs the action with a light tick. Keeps long clicks working. */

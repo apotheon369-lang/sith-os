@@ -13,15 +13,14 @@ P
 }
 paused() { [ "$($D shell settings get global sith_claude_paused | tr -d '\r')" = 1 ]; }
 sign() { $D shell "am broadcast -n com.sith.os/.LinkReceiver --es sign '$1'" | grep -q 'result=1'; }
-# show the red frame before taking over the screen; a notification when the sign is off
+# show the red frame before taking over the screen; without it nothing is touched
 warn() {
   paused && { echo "PAUSED by the owner: not touching the phone"; exit 3; }
-  omalauncher notify "❗ Claude is about to tap" "${1:-Testing Sith OS}. The stop button is on screen." >/dev/null 2>&1
   # an update restarts the sign's service, which takes Android a few seconds
   local n=0; until sign "Claude is tapping"; do n=$((n+1)); [ $n -ge 15 ] && { echo "NO SIGN on screen: not touching the phone"; exit 4; }; sleep 1; done
   trap free EXIT; sleep 3
 }
-free() { sign ""; omalauncher notify "✅ The phone is yours" "Claude is done tapping for now." >/dev/null 2>&1; }
+free() { sign ""; }
 W="dumpsys activity service com.android.systemui/.SystemUIService WMShell splitscreen"
 task() { $D shell am stack list 2>/dev/null | tr -d '\r' | sed -nE "s/.*taskId=([0-9]+): ${1//\//\\/}.*/\1/p" | head -1; }
 # Sith OS on top, the Claude window below

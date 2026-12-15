@@ -514,6 +514,9 @@ final class SystemSheet extends FrameLayout implements Live {
         // Group 2: Sith OS launcher settings
         addSectionHeader(rootContent, "Launcher");
         LinearLayout gSith = makeGroupCard();
+        addPageRow(gSith, "edit", "Sith Forge", "Themes, fonts & lock", new Runnable() {
+            @Override public void run() { h.show(new ForgeSheet(c, h), 'b'); }
+        });
         addPageRow(gSith, "gear", "Sith OS", "Home, wallpaper & dock", new Runnable() {
             @Override public void run() { h.show(new SettingsSheet(c, h), 'b'); }
         });

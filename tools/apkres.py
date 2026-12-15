@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 ATTR = {  # android.R.attr ids (from android.jar)
-    "theme": 0x01010000, "resource": 0x01010025, "description": 0x01010020, "accessibilityFeedbackType": 0x01010382, "accessibilityFlags": 0x01010384, "accessibilityEventTypes": 0x01010380, "canRetrieveWindowContent": 0x01010385, "stateNotNeeded": 0x01010016, "screenOrientation": 0x0101001e, "resizeableActivity": 0x010104f6, "label": 0x01010001, "icon": 0x01010002, "name": 0x01010003,
+    "theme": 0x01010000, "excludeFromRecents": 0x01010017, "taskAffinity": 0x01010012, "resource": 0x01010025, "description": 0x01010020, "accessibilityFeedbackType": 0x01010382, "accessibilityFlags": 0x01010384, "accessibilityEventTypes": 0x01010380, "canRetrieveWindowContent": 0x01010385, "stateNotNeeded": 0x01010016, "screenOrientation": 0x0101001e, "resizeableActivity": 0x010104f6, "label": 0x01010001, "icon": 0x01010002, "name": 0x01010003,
     "exported": 0x01010010, "configChanges": 0x0101001f, "launchMode": 0x0101001d,
     "drawable": 0x01010199, "minSdkVersion": 0x0101020c, "versionCode": 0x0101021b, "versionName": 0x0101021c,
     "windowSoftInputMode": 0x0101022b, "targetSdkVersion": 0x01010270, "allowBackup": 0x01010280,
@@ -165,6 +165,8 @@ def main(out):
             ("activity", [("name", T_STR, pkg + ".MainActivity"), ("exported", T_BOOL, True), ("launchMode", T_DEC, 2), ("stateNotNeeded", T_BOOL, True),
                           ("screenOrientation", T_DEC, 1), ("configChanges", T_HEX, 0xFB0), ("windowSoftInputMode", T_HEX, 0x10)], [
                 ("intent-filter", [], [A("android.intent.action.MAIN"), K("HOME"), K("DEFAULT"), K("LAUNCHER")])]),
+            ("activity", [("name", T_STR, pkg + ".LockActivity"), ("exported", T_BOOL, False), ("launchMode", T_DEC, 3), ("excludeFromRecents", T_BOOL, True),
+                          ("taskAffinity", T_STR, pkg + ".lock"), ("screenOrientation", T_DEC, 1), ("configChanges", T_HEX, 0xFB0)], []),
             ("service", [("name", T_STR, pkg + ".NoticeService"), ("exported", T_BOOL, True), ("label", T_STR, "Sith OS"),
                          ("permission", T_STR, P + "BIND_NOTIFICATION_LISTENER_SERVICE")],
                 [("intent-filter", [], [A("android.service.notification.NotificationListenerService")])]),

@@ -21,6 +21,7 @@ import android.widget.Toast;
 public class Sentinel extends AccessibilityService {
     /** Settings.Global key the Linux side checks before every tap: 1 = hands off. */
     static final String PAUSE = "sith_claude_paused";
+    private static final int RED = 0xFFE0122F; // a warning: red in every theme
     private static final long FORGET = 4 * 60_000;
     private static Sentinel live;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -40,11 +41,23 @@ public class Sentinel extends AccessibilityService {
             @Override public void onClicked(AccessibilityButtonController c) { flip(); }
         };
         getAccessibilityButtonController().registerAccessibilityButtonCallback(button);
+        registerReceiver(dark, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF));
     }
+    /** The screen went dark: the lock face waits under it. During a call the ear turns the screen off, so not then. */
+    private final android.content.BroadcastReceiver dark = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, android.content.Intent i) {
+            if (!new Store(c).get(LockActivity.ON, false)) return;
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am != null && am.getMode() != android.media.AudioManager.MODE_NORMAL) return;
+            try { startActivity(new android.content.Intent(c, LockActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION)); }
+            catch (RuntimeException e) { android.util.Log.w("SithOS", "lock face", e); }
+        }
+    };
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
     @Override public void onInterrupt() {}
     @Override public void onDestroy() {
         hide(); if (live == this) live = null;
+        try { unregisterReceiver(dark); } catch (IllegalArgumentException e) { /* never connected */ }
         if (button != null) getAccessibilityButtonController().unregisterAccessibilityButtonCallback(button);
         super.onDestroy();
     }
@@ -64,7 +77,7 @@ public class Sentinel extends AccessibilityService {
             if (android.os.Build.VERSION.SDK_INT >= 30) f.setFitInsetsTypes(0);
             if (android.os.Build.VERSION.SDK_INT >= 28) f.layoutInDisplayCutoutMode = android.os.Build.VERSION.SDK_INT >= 30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             frame = new Frame(this); wm.addView(frame, f);
-            pill = T.text(this, "", 14, 0xFFFFFFFF); pill.setPadding(T.dp(16), T.dp(9), T.dp(16), T.dp(9)); pill.setBackground(T.hot(20)); pill.setMaxLines(1);
+            pill = T.text(this, "", 14, 0xFFFFFFFF); pill.setPadding(T.dp(16), T.dp(9), T.dp(16), T.dp(9)); pill.setBackground(T.round(0xFFC80D28, 20, 0)); pill.setMaxLines(1);
             pill.setOnClickListener(v -> flip());
             WindowManager.LayoutParams p = new WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, keep, PixelFormat.TRANSLUCENT);
             p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; p.y = T.dp(4);
@@ -88,7 +101,7 @@ public class Sentinel extends AccessibilityService {
             float r = T.dp(34);
             for (int i = 0; i < 6; i++) {
                 float w = T.dp(3 + i * 3);
-                p.setStrokeWidth(w); p.setColor(T.alpha(T.CRIMSON, i == 0 ? .95f : .13f));
+                p.setStrokeWidth(w); p.setColor(T.alpha(RED, i == 0 ? .95f : .13f));
                 k.drawRoundRect(w / 2, w / 2, getWidth() - w / 2, getHeight() - w / 2, r, r, p);
             }
         }
