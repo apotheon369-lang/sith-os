@@ -53,40 +53,43 @@ final class SynthCore {
 
     /** Plays the arrangement from a bar. */
     void playSong(int bar) { play(); songMode = true; songStep = bar * 16 - 1; }
-    void play() { countIn = 0; songMode = false; songStep = -1; allOff(); playing = true; pattern = first(); step = -1; toNext = 0; stopAfter = -1; for (int t = 0; t < TRACKS; t++) pLeft[t] = 0; }
-    void pause() { playing = false; songStep = -1; step = -1; for (int t = 0; t < TRACKS; t++) pLeft[t] = 0; allOff(); }
+    void play() { countIn = 0; songMode = false; songStep = -1; allOff(); playing = true; pattern = first(); step = -1; toNext = 0; stopAfter = -1; for (int t = 0; t < WAIT; t++) pLeft[t] = 0; }
+    void pause() { playing = false; songStep = -1; step = -1; for (int t = 0; t < WAIT; t++) pLeft[t] = 0; allOff(); }
     /** Plays this many steps, then stops by itself: for export. */
     void play(int steps, boolean song) { if (song) playSong(0); else play(); stopAfter = steps; }
-    void allOff() { for (Voice v : voices) if (v.on) v.release(); }
+    void allOff() { for (int l = 0; l < cEnd.length; l++) cEnd[l] = true; for (Voice v : voices) if (v.on) v.release(); }
     private int first() { chainAt = 0; int[] c = song.chain; return c != null && c.length > 0 ? c[0] : song.current; }
     /** True while anything but reverb can still sound. */
     boolean busy() {
         if (playing || click > 0) return true;
         for (Voice v : voices) if (v.on) return true;
         for (int i = 0; i < 8; i++) if (dPos[i] >= 0) return true;
+        for (float[] b : cBuf) if (b != null) return true;
         return false;
     }
 
-    void pad(int p, float vel, int off) {
+    void pad(int p, float vel, int off) { pad(p, vel, off, 1); }
+    private void pad(int p, float vel, int off, float gain) {
         float[][] k = kit; if (p < 0 || p > 7 || k == null || k[p] == null) return;
         dRes[p] += dLast[p]; dLast[p] = 0;
-        dBuf[p] = k[p]; dPos[p] = 0; dOff[p] = off; dGain[p] = vel * (.35f + .65f * vel); dFade[p] = 1; dChoke[p] = false;
+        dBuf[p] = k[p]; dPos[p] = 0; dOff[p] = off; dGain[p] = vel * (.35f + .65f * vel) * gain; dFade[p] = 1; dChoke[p] = false;
         if (p == SynthSong.HAT) dChoke[SynthSong.OPEN] = true;
         if (p == SynthSong.KICK) duckTo = 1;
     }
     /** hold in samples; -1 until noteOff. */
     void noteOn(int s, int midi, float vel, int hold) { noteOn(s, midi, vel, hold, false); }
     /** A chord note gets a voice of its own even on a sound that plays one note at a time. */
-    void noteOn(int s, int midi, float vel, int hold, boolean chord) {
+    void noteOn(int s, int midi, float vel, int hold, boolean chord) { noteOn(s, midi, vel, hold, chord, -1, -1, 1); }
+    private void noteOn(int s, int midi, float vel, int hold, boolean chord, int lane, int patch, float gain) {
         if (s < 0 || s > 3) return;
-        SynthPatch p = sound(s); Voice v = null;
-        if (p.mono && !chord) for (Voice x : voices) if (x.on && x.synth == s) { if (v == null || x.age > v.age) v = x; }
-        if (v != null && v.p == p) { v.again(midi, vel, hold); v.age = ++age; return; }
+        SynthPatch p = patch >= 0 ? SynthPatch.preset(patch) : sound(s); Voice v = null;
+        if (p.mono && !chord) for (Voice x : voices) if (x.on && x.synth == s && x.lane == lane) { if (v == null || x.age > v.age) v = x; }
+        if (v != null && v.p == p) { v.trim = gain; v.again(midi, vel, hold); v.age = ++age; return; }
         v = null;
         for (Voice x : voices) if (!x.on) { v = x; break; }
         if (v == null) for (Voice x : voices) if (!x.gate && (v == null || x.env < v.env)) v = x;
         if (v == null) for (Voice x : voices) if (v == null || x.age < v.age) v = x;
-        v.start(p, s, midi, vel, hold); v.age = ++age;
+        v.lane = lane; v.trim = gain; v.start(p, s, midi, vel, hold); v.age = ++age;
     }
     void noteOff(int s, int midi) { for (Voice v : voices) if (v.on && v.gate && v.hold < 0 && v.synth == s && v.note == midi) v.release(); }
     private SynthPatch sound(int s) { SynthPatch c = custom[s]; return c != null ? c : SynthPatch.preset(song.patch[s]); }
@@ -94,9 +97,21 @@ final class SynthCore {
     // ---------------------------------------------------------------- sequencer
 
     private double toNext;
-    private final int[] pLeft = new int[TRACKS], pHold = new int[TRACKS], pChord = new int[TRACKS], pNote = new int[TRACKS];
-    private final double[] pNext = new double[TRACKS], pGap = new double[TRACKS];
-    private final float[] pVel = new float[TRACKS];
+    /** Notes about to sound: 12 places for a pattern, then 8 for every lane of the arrangement. */
+    private static final int WAIT = TRACKS + SynthSong.LANES * 8;
+    private final int[] pLeft = new int[WAIT], pHold = new int[WAIT], pChord = new int[WAIT], pNote = new int[WAIT], pTrack = new int[WAIT], pLane = new int[WAIT], pPatch = new int[WAIT];
+    private final double[] pNext = new double[WAIT], pGap = new double[WAIT];
+    private final float[] pVel = new float[WAIT], pTrim = new float[WAIT];
+    /** The sound file of each lane, or null. */
+    volatile float[][] clips = new float[SynthSong.LANES][];
+    private final float[][] cBuf = new float[SynthSong.LANES][]; private final int[] cPos = new int[SynthSong.LANES], cOff = new int[SynthSong.LANES]; private final float[] cFade = new float[SynthSong.LANES], cGain = new float[SynthSong.LANES]; private final boolean[] cEnd = new boolean[SynthSong.LANES];
+    private void clips(SynthSong s) {
+        for (int l = 0; l < SynthSong.LANES; l++) {
+            float[] b = cBuf[l]; if (b == null) continue; int pos = cPos[l]; float f = cFade[l], g = cGain[l], to = l < s.lanes && s.heard(l) ? s.laneGain[l] * .8f : 0; boolean end = cEnd[l];
+            for (int i = cOff[l]; i < N; i++) { if (pos >= b.length || end && f < .001f) { b = null; break; } g += (to - g) * .004f; float x = b[pos++] * f * g; if (end) f *= .985f; ml[i] += x; mr[i] += x; }
+            cOff[l] = 0; cBuf[l] = b; cPos[l] = pos; cFade[l] = f; cGain[l] = g;
+        }
+    }
 
     private static double stepLen(SynthSong s) { return SR * 15.0 / Math.max(40, Math.min(240, s.bpm)); }
 
@@ -109,23 +124,33 @@ final class SynthCore {
         for (int i = clickOff; i < N && click > 0; i++) { float e = click / 2400f, x = sin(clickPh) * e * e * e * metroGain * .7f; clickPh += clickF; if (clickPh >= 1) clickPh -= 1; click--; out[o + i * 2] = Math.max(-1, Math.min(1, out[o + i * 2] + x)); out[o + i * 2 + 1] = Math.max(-1, Math.min(1, out[o + i * 2 + 1] + x)); }
         clickOff = 0;
     }
-    private void queue(SynthSong s, int t, int p, int st, float late, double len, int most) {
-        int r = Math.max(1, Math.min(4, s.ratchet[p][t][st]));
-        pLeft[t] = r; pNext[t] = toNext + late * len; pGap[t] = (1 - late) * len / r; pVel[t] = s.vel[p][t][st] / 127f;
-        pNote[t] = s.note[p][t][st]; pChord[t] = t < 8 ? 0 : s.chord[p][t - 8][st]; int l = Math.max(1, Math.min(most, s.len[p][t][st]));
-        pHold[t] = (int) (r > 1 ? pGap[t] * .8 : l * len - 240);
+    private void queue(SynthSong s, int t, int p, int st, float late, double len, int most, int lane) {
+        int r = Math.max(1, Math.min(4, s.ratchet[p][t][st])), w = lane < 0 ? t : TRACKS + lane * 8 + (t < 8 ? t : 0);
+        pTrack[w] = t; pLane[w] = lane; pPatch[w] = lane < 0 ? -1 : s.lanePatch[lane]; pTrim[w] = lane < 0 ? 1 : s.laneGain[lane];
+        pLeft[w] = r; pNext[w] = toNext + late * len; pGap[w] = (1 - late) * len / r; pVel[w] = s.vel[p][t][st] / 127f;
+        pNote[w] = s.note[p][t][st]; pChord[w] = t < 8 ? 0 : s.chord[p][t - 8][st]; int l = Math.max(1, Math.min(most, s.len[p][t][st]));
+        pHold[w] = (int) (r > 1 ? pGap[w] * .8 : l * len - 240);
     }
     /** One step of the arrangement. Notes end where their clip does. */
     private void arranged(SynthSong s, double len) {
         int bars = s.songLength(), ss = songStep + 1; if (bars == 0) { playing = false; step = songStep = -1; return; }
         if (ss >= bars * 16) ss = 0;
         int bar = ss / 16, at = ss % 16; float late = (at & 1) == 1 ? Math.max(0, Math.min(.6f, s.swing)) : 0;
-        pattern = s.arr[0][bar] - 1; step = pattern < 0 ? -1 : s.barOf(0, bar) * 16 + at;
-        for (int t = 0; t < TRACKS; t++) {
-            int l = SynthSong.lane(t), c = s.arr[l][bar]; if (c == 0) continue;
-            int st = s.barOf(l, bar) * 16 + at; if (s.vel[c - 1][t][st] <= 0) continue;
+        pattern = -1; step = -1;
+        for (int l = 0; l < s.lanes; l++) {
+            int c = s.arr[l][bar], kind = s.kind[l];
+            if (kind == SynthSong.AUDIO) {
+                // a clip starts its sound, and starts it again on the first bar after the sound has ended
+                if (at != 0) continue; boolean first = bar == 0 || s.arr[l][bar - 1] != c || songStep < 0; float[] b = clips[l];
+                if (c == 0) cEnd[l] = true; else if (b != null && (first || cBuf[l] == null)) { cBuf[l] = b; cPos[l] = 0; cOff[l] = (int) toNext; cFade[l] = 1; cEnd[l] = false; cGain[l] = s.heard(l) ? s.laneGain[l] * .8f : 0; }
+                continue;
+            }
+            if (c == 0) continue; int st = s.barOf(l, bar) * 16 + at;
+            if (kind == SynthSong.DRUMS && pattern < 0) { pattern = c - 1; step = st; }
+            if (!s.heard(l)) continue;
             int left = 16 - at; for (int b = bar + 1; b < bars && left < SynthSong.STEPS && s.arr[l][b] == c; b++) left += 16;
-            queue(s, t, c - 1, st, late, len, left);
+            if (kind == SynthSong.DRUMS) { for (int t = 0; t < 8; t++) if (s.vel[c - 1][t][st] > 0) queue(s, t, c - 1, st, late, len, left, l); }
+            else if (s.vel[c - 1][7 + kind][st] > 0) queue(s, 7 + kind, c - 1, st, late, len, left, l);
         }
         songStep = ss;
     }
@@ -145,18 +170,18 @@ final class SynthCore {
             float late = (st & 1) == 1 ? Math.max(0, Math.min(.6f, s.swing)) : 0;
             byte[][] vel = s.vel[pattern];
             for (int t = 0; t < TRACKS; t++) {
-                if (vel[t][st] > 0) queue(s, t, pattern, st, late, len, SynthSong.STEPS);
+                if (vel[t][st] > 0) queue(s, t, pattern, st, late, len, SynthSong.STEPS, -1);
             }
             step = st; toNext += len;
         }
         toNext -= N; phase = (float) Math.max(0, Math.min(1, 1 - toNext / len));
-        for (int t = 0; t < TRACKS; t++) {
-            if (pLeft[t] <= 0) continue;
+        for (int t = 0; t < WAIT; t++) {
+            if (pLeft[t] <= 0) continue; int k = pTrack[t];
             while (pLeft[t] > 0 && pNext[t] < N) {
                 int off = (int) pNext[t];
-                if (t < 8) pad(t, pVel[t], off);
-                else if (pChord[t] == 0) noteOn(t - 8, pNote[t], pVel[t], pHold[t]);
-                else for (int x : Harmony.TONES[Math.min(pChord[t], Harmony.TONES.length) - 1]) noteOn(t - 8, Math.min(120, pNote[t] + x), pVel[t] * .8f, pHold[t], true);
+                if (k < 8) pad(k, pVel[t], off, pTrim[t]);
+                else if (pChord[t] == 0) noteOn(k - 8, pNote[t], pVel[t], pHold[t], false, pLane[t], pPatch[t], pTrim[t]);
+                else for (int x : Harmony.TONES[Math.min(pChord[t], Harmony.TONES.length) - 1]) noteOn(k - 8, Math.min(120, pNote[t] + x), pVel[t] * .8f, pHold[t], true, pLane[t], pPatch[t], pTrim[t]);
                 pLeft[t]--; pNext[t] += pGap[t]; pVel[t] *= .9f;
             }
             pNext[t] -= N;
@@ -206,7 +231,7 @@ final class SynthCore {
     }
 
     private final class Voice {
-        SynthPatch p; boolean on, gate, stereo; int synth, note, hold, age, n, t;
+        SynthPatch p; boolean on, gate, stereo; int lane = -1; float trim = 1; int synth, note, hold, age, n, t;
         float env, env2, vel, freqNote, target, punch, lfoPh, amp, resL, resR, lastL, lastR, norm;
         boolean rise, rise2; int seed = 22222;
         float ic1, ic2, jc1, jc2, subPh;
@@ -250,7 +275,7 @@ final class SynthCore {
             cut = Math.max(25, Math.min(17000, cut));
             float g = (float) Math.tan(Math.PI * cut / SR), kq = 2 - 1.88f * Math.min(1, Math.max(0, q.resonance)), a1 = 1 / (1 + g * (g + kq)), a2 = g * a1, a3 = g * a2;
             float fm = q.fmAmount * (1 - q.fmEnv + q.fmEnv * env2) / TWO_PI, dr = 1 + q.drive * 5, drOut = 1 / (1 + q.drive * 1.6f);
-            float want = env * (.25f + .75f * vel) * vel * q.gain * (1 - q.lfoAmp * (.5f + .5f * lf)), da = (want - amp) / N, a = amp;
+            float want = env * (.25f + .75f * vel) * vel * q.gain * trim * (1 - q.lfoAmp * (.5f + .5f * lf)), da = (want - amp) / N, a = amp;
             float l = 0, r = 0;
             for (int i = 0; i < N; i++) {
                 float x = 0, y = 0;
@@ -328,7 +353,7 @@ final class SynthCore {
             }
             gL[t] = a; gR[t] = b; peak[t] = Math.max(pk, peak[t] * .9965f);
         }
-        echo(s); reverb(); chorus(s.chorus); phaser(s.phaser); master(s, out, o); if (click > 0) clicks(out, o);
+        clips(s); echo(s); reverb(); chorus(s.chorus); phaser(s.phaser); master(s, out, o); if (click > 0) clicks(out, o);
         int w = tapAt; for (int i = 0; i < N; i++) tap[w + i] = (out[o + i * 2] + out[o + i * 2 + 1]) * .5f; tapAt = w + N & TAP - 1;
     }
 
@@ -416,6 +441,9 @@ final class SynthCore {
         }
         void make() { band(type, f, g, q, c); b0 = (float) c[0]; b1 = (float) c[1]; b2 = (float) c[2]; a1 = (float) c[3]; a2 = (float) c[4]; }
     }
+    private float mk;
+    /** Part of the way to go in one chunk, for a time in seconds. */
+    private static float pace(float sec) { return 1 - (float) Math.exp(-N / (sec * SR)); }
     private void master(SynthSong s, float[] out, int o) {
         int bands = Math.min(s.eqN, SynthSong.BANDS); for (int i = 0; i < bands; i++) eq[i].run(s.eqType[i], s.eqF[i], s.eqG[i], s.eqQ[i]);
         low.set(0, 120, s.low); mid.set(1, 1000, s.mid); high.set(2, 7000, s.high);
@@ -429,8 +457,8 @@ final class SynthCore {
             float m = (x + y) * .5f, d = (x - y) * .5f * w; x = m + d; y = m - d; ml[i] = x; mr[i] = y; sum = Math.max(sum, Math.max(Math.abs(x), Math.abs(y)));
         }
         float glue = Math.max(0, Math.min(1, s.glue)), over = sum > .25f ? (float) Math.log10(sum / .25f) * 20 : 0, to = over * glue * .5f;
-        comp += (to - comp) * (to > comp ? .04f : .0022f);
-        float cg = db(glue * 3 - comp), ceil = db(Math.max(-12, Math.min(0, s.ceiling))), pk = 0;
+        comp += (to - comp) * (to > comp ? pace(.001f * exp2(6.6f * s.attack)) : pace(.03f * exp2(5.1f * s.release)));
+        mk += (Math.max(-12, Math.min(12, s.makeup)) - mk) * .05f; float cg = db(glue * 3 - comp + mk), ceil = db(Math.max(-12, Math.min(0, s.ceiling))), pk = 0;
         for (int i = 0; i < N; i++) { ml[i] *= cg; mr[i] *= cg; pk = Math.max(pk, Math.max(Math.abs(ml[i]), Math.abs(mr[i]))); }
         // Limiter: the chunk leaving now is LOOK - 1 chunks old; both ends of its gain ramp stay under what it needs.
         float[] q = req; int old = lp; for (int i = 0; i < N; i++) { float a = lL[old * N + i], b = lR[old * N + i]; lL[old * N + i] = ml[i]; lR[old * N + i] = mr[i]; ml[i] = a; mr[i] = b; }

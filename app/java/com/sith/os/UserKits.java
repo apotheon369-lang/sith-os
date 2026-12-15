@@ -24,7 +24,7 @@ import org.json.JSONObject;
 
 /** The user's own drum kits: sounds read from WAV, MP3 and other audio files, kept in the app as mono 48 kHz. */
 final class UserKits {
-    private static final int SR = 48000, MOST = SR * 12;
+    private static final int SR = 48000;
     /** Grows with every change, so the engine knows to render again. */
     static volatile int version;
 
@@ -62,7 +62,10 @@ final class UserKits {
 
     /** The stored sound, or null. */
     static float[] raw(Context c, String id, int pad) {
-        File f = pcm(c, id, pad); if (!f.isFile()) return null;
+        return read(pcm(c, id, pad));
+    }
+    private static float[] read(File f) {
+        if (!f.isFile()) return null;
         try { java.nio.ShortBuffer b = ByteBuffer.wrap(Files.readAllBytes(f.toPath())).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer(); float[] x = new float[b.remaining()]; for (int i = 0; i < x.length; i++) x[i] = b.get(i) / 32768f; return x; } catch (IOException e) { return null; }
     }
     /** One pad ready to play: the user's sound cut, turned, tuned and faded, else the base kit's. */
@@ -83,17 +86,28 @@ final class UserKits {
 
     /** Reads an audio file into a pad. Off the main thread. Throws with words for the user when it can't. */
     static void put(Context c, Kit k, int pad, Uri u) throws IOException {
-        float[] x = decode(c, u); int a = 0; while (a < x.length && Math.abs(x[a]) < .003f) a++; if (a >= x.length - 64) throw new IOException("That file is silent"); a = Math.max(0, a - 48); // starts at the sound, so pads feel quick
+        float[] x = decode(c, u, 12); int a = 0; while (a < x.length && Math.abs(x[a]) < .003f) a++; if (a >= x.length - 64) throw new IOException("That file is silent"); a = Math.max(0, a - 48); // starts at the sound, so pads feel quick
         File d = dir(c, k.id); if (!d.isDirectory() && !d.mkdirs()) throw new IOException("No room to save the sound");
         ByteBuffer b = ByteBuffer.allocate((x.length - a) * 2).order(ByteOrder.LITTLE_ENDIAN); for (int i = a; i < x.length; i++) b.putShort((short) Math.round(Math.max(-1, Math.min(1, x[i])) * 32767));
         File t = new File(d, "pad.tmp"); try (FileOutputStream o = new FileOutputStream(t)) { o.write(b.array()); } if (!t.renameTo(pcm(c, k.id, pad))) throw new IOException("No room to save the sound");
         k.reset(pad); k.sound[pad] = name(c, u); save(c, k);
     }
+    // Sounds for the playlist: up to 30 seconds each, kept by id.
+    private static File clipFile(Context c, String id) { return new File(new File(c.getFilesDir(), "clips"), id.replaceAll("[^a-z0-9]", "") + ".pcm"); }
+    /** Keeps an audio file for the playlist. Returns {id, name}. Off the main thread. */
+    static String[] clip(Context c, Uri u) throws IOException {
+        float[] x = decode(c, u, 30); float pk = 0; for (float v : x) pk = Math.max(pk, Math.abs(v)); if (pk < .003f) throw new IOException("That file is silent");
+        ByteBuffer b = ByteBuffer.allocate(x.length * 2).order(ByteOrder.LITTLE_ENDIAN); for (float v : x) b.putShort((short) Math.round(Math.max(-1, Math.min(1, v * .89f / pk)) * 32767));
+        String id = "c" + Long.toString(System.nanoTime(), 36).replace("-", "n"); File f = clipFile(c, id); f.getParentFile().mkdirs(); try (FileOutputStream o = new FileOutputStream(f)) { o.write(b.array()); } catch (IOException e) { f.delete(); throw new IOException("No room to save the sound"); } return new String[]{id, name(c, u)};
+    }
+    static float[] clip(Context c, String id) { if (id.isEmpty()) return null; float[] x = read(clipFile(c, id)); if (x == null) return null; int n = Math.min(240, x.length / 4); for (int i = 0; i < n; i++) { x[i] *= i / (float) n; x[x.length - 1 - i] *= i / (float) n; } return x; }
+    /** Deletes playlist sounds that no song in this text names. */
+    static void tidy(Context c, String songs) { File[] l = new File(c.getFilesDir(), "clips").listFiles(); if (l != null) for (File f : l) { String n = f.getName(); if (n.endsWith(".pcm") && !songs.contains(n.substring(0, n.length() - 4))) f.delete(); } }
     private static String name(Context c, Uri u) {
         String n = null; try (Cursor q = c.getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) { if (q != null && q.moveToFirst()) n = q.getString(0); } catch (RuntimeException ignored) {}
         if (n == null || n.isEmpty()) return "Sound"; int dot = n.lastIndexOf('.'); return dot > 0 ? n.substring(0, dot) : n;
     }
-    private static float[] decode(Context c, Uri u) throws IOException {
+    private static float[] decode(Context c, Uri u, int seconds) throws IOException {
         MediaExtractor ex = new MediaExtractor(); MediaCodec dec = null;
         try (AssetFileDescriptor fd = c.getContentResolver().openAssetFileDescriptor(u, "r")) {
             if (fd == null) throw new IOException("That file can't be opened");
@@ -112,9 +126,9 @@ final class UserKits {
                     b.order(ByteOrder.LITTLE_ENDIAN); b.position(bi.offset); b.limit(bi.offset + bi.size); int w = enc == AudioFormat.ENCODING_PCM_FLOAT || enc == 22 ? 4 : enc == 21 ? 3 : enc == AudioFormat.ENCODING_PCM_8BIT ? 1 : 2;
                     while (b.remaining() >= w * ch) { float s = 0; for (int q = 0; q < ch; q++) s += enc == AudioFormat.ENCODING_PCM_FLOAT ? b.getFloat() : enc == 22 ? b.getInt() / 2147483648f : w == 3 ? ((b.get() & 255) << 8 | (b.get() & 255) << 16 | b.get() << 24) / 2147483648f : w == 1 ? ((b.get() & 255) - 128) / 128f : b.getShort() / 32768f; if (n == out.length) out = java.util.Arrays.copyOf(out, n * 2); out[n++] = s / ch; }
                 }
-                dec.releaseOutputBuffer(o, false); if ((bi.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 || n >= (long) rate * 12) break;
+                dec.releaseOutputBuffer(o, false); if ((bi.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 || n >= (long) rate * seconds) break;
             }
-            if (n < 64) throw new IOException("That file has no sound I can read"); float[] x = speed(java.util.Arrays.copyOf(out, n), rate / (double) SR); return x.length > MOST ? java.util.Arrays.copyOf(x, MOST) : x;
+            if (n < 64) throw new IOException("That file has no sound I can read"); float[] x = speed(java.util.Arrays.copyOf(out, n), rate / (double) SR); return x.length > SR * seconds ? java.util.Arrays.copyOf(x, SR * seconds) : x;
         } catch (RuntimeException e) { throw new IOException("This phone can't read that kind of file"); }
         finally { if (dec != null) dec.release(); ex.release(); }
     }

@@ -18,7 +18,7 @@ A crimson home screen for Android with a beat studio and its own Linux terminal.
 Needs JDK 17, python-pillow, librsvg and `~/android-sdk/{android-34/android.jar, android-14/lib/d8.jar, android-14/lib/apksigner.jar}`. Works on an arm64 phone.
 
 ```
-VCODE=22 VNAME=0.22 ./build.sh     # dist/SITH-OS.apk
+VCODE=23 VNAME=0.23 ./build.sh     # dist/SITH-OS.apk
 native/build.sh                    # the terminal helper, with clang and lld
 python3 docs/make.py               # the website
 ```

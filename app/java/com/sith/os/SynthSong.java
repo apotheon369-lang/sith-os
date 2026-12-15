@@ -62,9 +62,19 @@ final class SynthSong {
     /** Pattern order; empty loops the current pattern. */
     volatile int[] chain = new int[0];
     volatile int current = 0;
-    /** The arrangement: lanes are drums, bass, lead, keys, pad; a cell is 0 for silence or a pattern's number plus 1. */
-    static final int LANES = 5, MAX_BARS = 128;
+    /** The arrangement: up to 16 lanes of cells, 0 for silence or a pattern's number plus 1. */
+    static final int LANES = 16, MAX_BARS = 128, DRUMS = 0, AUDIO = 5;
+    static final String[] KINDS = {"Drums", "Bass", "Lead", "Keys", "Pad", "Audio"};
+    /** Lanes in use, and for each: what it plays (a number in KINDS), its own sound or -1 for the song's, its sound file, name, level, mute and solo. */
+    volatile int lanes = 5;
+    final int[] kind = new int[LANES], lanePatch = new int[LANES];
+    final String[] laneFile = new String[LANES], laneName = new String[LANES];
+    final float[] laneGain = new float[LANES];
+    final boolean[] laneMute = new boolean[LANES], laneSolo = new boolean[LANES];
     final byte[][] arr = new byte[LANES][MAX_BARS];
+    { for (int i = 0; i < LANES; i++) lane(i, i < 5 ? i : 0); }
+    /** Compressor attack and release as knobs, 0 fast to 1 slow, and the level after it in dB. */
+    volatile float attack = .35f, release = .35f, makeup = 0;
     /** Bars shown on the timeline; the song itself ends at the last filled one. */
     volatile int songBars = 16;
     volatile float low = 0, mid = 0, high = 0, drive = 0, glue = .25f, width = 1, ceiling = -1;
@@ -125,9 +135,17 @@ final class SynthSong {
 
     // ---------------------------------------------------------------- arrangement
 
-    static int lane(int track) { return track < 8 ? 0 : track - 7; }
+    private void lane(int i, int k) { kind[i] = k; lanePatch[i] = -1; laneFile[i] = ""; laneName[i] = ""; laneGain[i] = 1; laneMute[i] = laneSolo[i] = false; Arrays.fill(arr[i], (byte) 0); }
+    /** A new lane at the bottom; -1 when all are in use. */
+    int addLane(int k, int patch, String file, String name) { int i = lanes; if (i >= LANES) return -1; lane(i, k); lanePatch[i] = patch; laneFile[i] = file; laneName[i] = name; lanes = i + 1; return i; }
+    void removeLane(int at) {
+        int n = lanes; if (at < 0 || at >= n) return;
+        for (int i = at; i < n - 1; i++) { kind[i] = kind[i + 1]; lanePatch[i] = lanePatch[i + 1]; laneFile[i] = laneFile[i + 1]; laneName[i] = laneName[i + 1]; laneGain[i] = laneGain[i + 1]; laneMute[i] = laneMute[i + 1]; laneSolo[i] = laneSolo[i + 1]; System.arraycopy(arr[i + 1], 0, arr[i], 0, MAX_BARS); }
+        lane(n - 1, 0); lanes = n - 1;
+    }
+    boolean heard(int l) { if (laneMute[l]) return false; for (int i = 0; i < lanes; i++) if (laneSolo[i]) return laneSolo[l]; return true; }
     /** Bars until the last filled one; 0 for an empty song. */
-    int songLength() { for (int b = Math.min(songBars, MAX_BARS) - 1; b >= 0; b--) for (int l = 0; l < LANES; l++) if (arr[l][b] != 0) return b + 1; return 0; }
+    int songLength() { for (int b = Math.min(songBars, MAX_BARS) - 1; b >= 0; b--) for (int l = 0; l < lanes; l++) if (arr[l][b] != 0) return b + 1; return 0; }
     /** Which bar of its pattern a cell plays: the same pattern side by side runs on and starts over after its last bar. */
     int barOf(int lane, int bar) { int c = arr[lane][bar], n = 0; while (bar - n - 1 >= 0 && arr[lane][bar - n - 1] == c) n++; return n % Math.max(1, Math.min(4, bars)); }
     void fill(int lane, int from, int count, int cell) { for (int b = Math.max(0, from); b < Math.min(songBars, from + count); b++) arr[lane][b] = (byte) cell; }
@@ -146,9 +164,9 @@ final class SynthSong {
     }
     /** A whole song from one or two patterns: {bars, lanes as bits (1 drums, 2 bass, 4 lead, 8 keys, 16 pad), 1 for the hook's pattern}. */
     void build(int[][] plan, int verse, int hook) {
-        for (byte[] a : arr) Arrays.fill(a, (byte) 0);
-        int n = 0; for (int[] p : plan) n += p[0]; songBars = Math.min(MAX_BARS, Math.max(16, n));
-        int at = 0; for (int[] p : plan) { for (int l = 0; l < LANES; l++) if ((p[1] >> l & 1) != 0) fill(l, at, p[0], 1 + (p[2] == 1 ? hook : verse)); at += p[0]; }
+        int n = 0; for (int[] p : plan) n += p[0]; songBars = Math.min(MAX_BARS, Math.max(16, n)); int used = 0; boolean[] take = new boolean[LANES];
+        for (int l = 0; l < lanes; l++) { take[l] = kind[l] != AUDIO && (used >> kind[l] & 1) == 0; if (take[l]) { used |= 1 << kind[l]; Arrays.fill(arr[l], (byte) 0); } } // sounds the user added stay as they are
+        int at = 0; for (int[] p : plan) { for (int l = 0; l < lanes; l++) if (take[l] && (p[1] >> kind[l] & 1) != 0) fill(l, at, p[0], 1 + (p[2] == 1 ? hook : verse)); at += p[0]; }
     }
     static final String[] PLANS = {"Full song", "Club build and drop", "Short clip"};
     static final int[][][] PLAN = {
@@ -184,9 +202,11 @@ final class SynthSong {
             if (c != null) for (int x : c) ch.put(x);
             o.put("chain", ch);
             JSONArray ar = new JSONArray();
-            for (byte[] a : arr) { StringBuilder b = new StringBuilder(); for (int i = 0; i < songBars; i++) b.append((char) ('0' + a[i])); ar.put(b.toString()); }
+            for (int l = 0; l < lanes; l++) { byte[] a = arr[l]; StringBuilder b = new StringBuilder(); for (int i = 0; i < songBars; i++) b.append((char) ('0' + a[i])); ar.put(b.toString()); }
             o.put("arr", ar);
             o.put("songBars", songBars);
+            JSONArray la = new JSONArray(); for (int i = 0; i < lanes; i++) la.put(new JSONObject().put("kind", kind[i]).put("patch", lanePatch[i]).put("file", laneFile[i]).put("name", laneName[i]).put("gain", r3(laneGain[i])).put("mute", laneMute[i]).put("solo", laneSolo[i])); o.put("lanes", la);
+            o.put("attack", r3(attack)); o.put("release", r3(release)); o.put("makeup", r3(makeup));
             o.put("root", root); o.put("scale", Harmony.SCALES[scale]); o.put("userKit", userKit); o.put("chorus", r3(chorus)); o.put("phaser", r3(phaser));
             JSONArray eq = new JSONArray(); for (int i = 0; i < eqN; i++) eq.put(new JSONArray().put(eqType[i]).put(r3(eqF[i])).put(r3(eqG[i])).put(r3(eqQ[i]))); o.put("eq", eq);
             JSONArray cs = new JSONArray();
@@ -252,6 +272,9 @@ final class SynthSong {
             JSONArray cs = o.optJSONArray("chords");
             if (cs != null) for (int k = 0; k < Math.min(cs.length(), PATTERNS * 4); k++) { String b = cs.optString(k, ""); for (int i = 0; i + 4 <= b.length(); i += 4) { int st = hx(b, i), v = hx(b, i + 2); if (st >= 0 && st < STEPS && v >= 0) s.chord[k / 4][k % 4][st] = (byte) clamp(v, 0, Harmony.CHORDS.length); } }
             s.songBars = clamp(o.optInt("songBars", 16), 4, MAX_BARS);
+            s.attack = num(o.optDouble("attack", .35), 0, 1, .35f); s.release = num(o.optDouble("release", .35), 0, 1, .35f); s.makeup = num(o.optDouble("makeup", 0), -12, 12, 0);
+            JSONArray la = o.optJSONArray("lanes");
+            if (la != null) { s.lanes = 0; for (int i = 0; i < Math.min(la.length(), LANES); i++) { JSONObject x = la.optJSONObject(i); if (x == null) continue; int k = s.addLane(clamp(x.optInt("kind"), 0, AUDIO), clamp(x.optInt("patch", -1), -1, 31), x.optString("file", ""), x.optString("name", "")); s.laneGain[k] = num(x.optDouble("gain", 1), 0, 2, 1); s.laneMute[k] = x.optBoolean("mute"); s.laneSolo[k] = x.optBoolean("solo"); } }
             JSONArray ar = o.optJSONArray("arr");
             if (ar != null) for (int l = 0; l < Math.min(ar.length(), LANES); l++) { String b = ar.optString(l, ""); for (int i = 0; i < Math.min(b.length(), s.songBars); i++) s.arr[l][i] = (byte) clamp(b.charAt(i) - '0', 0, PATTERNS); }
             JSONObject m = o.optJSONObject("master");

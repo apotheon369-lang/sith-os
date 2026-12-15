@@ -10,6 +10,8 @@ import android.os.Process;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.locks.LockSupport;
 
@@ -47,7 +49,7 @@ final class SynthEngine {
         if (t != null) { LockSupport.unpark(t); try { t.join(400); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
     }
     boolean running() { return run; }
-    void song(SynthSong s) { java.util.Arrays.fill(core.custom, null); core.song = s; kit(); }
+    void song(SynthSong s) { java.util.Arrays.fill(core.custom, null); core.song = s; kit(); clips(); }
     SynthSong song() { return core.song; }
     /** Renders the song's kit off the main thread and swaps it in when ready. Does nothing when nothing changed. */
     void kit() {
@@ -62,6 +64,15 @@ final class SynthEngine {
         }, "synthia-kit");
         t.setPriority(Thread.NORM_PRIORITY - 1); t.start();
     }
+    private final java.util.Map<String, float[]> sounds = new java.util.HashMap<>();
+    /** Hands every audio lane its sound; those not read yet follow when they are. Call after lanes change. Main thread. */
+    void clips() {
+        final SynthSong s = core.song; float[][] b = new float[SynthSong.LANES][]; final List<String> need = new ArrayList<>(), used = new ArrayList<>();
+        for (int i = 0; i < s.lanes; i++) { String f = s.laneFile[i]; if (f.isEmpty()) continue; used.add(f); b[i] = sounds.get(f); if (b[i] == null && !need.contains(f)) need.add(f); }
+        core.clips = b; sounds.keySet().retainAll(used); if (need.isEmpty()) return;
+        new Thread(() -> { for (String f : need) { final float[] x = UserKits.clip(app, f); main.post(() -> { if (x == null) return; sounds.put(f, x); SynthSong now = core.song; float[][] n = core.clips.clone(); for (int i = 0; i < now.lanes; i++) if (now.laneFile[i].equals(f)) n[i] = x; core.clips = n; }); } }, "synthia-clips").start();
+    }
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     private float[] one(UserKits.Kit u, int kit, int pad, float hz) {
         float[] x = UserKits.pad(app, u, pad, hz); if (x != null) return x;
         x = SynthKits.render(u != null ? u.base : kit, pad);
@@ -174,7 +185,7 @@ final class SynthEngine {
     void export(OutputStream wav, boolean song, Progress p) throws IOException {
         SynthSong s = SynthSong.from(core.song.toJson()); int bars = s.songLength(); song &= bars > 0; s.chain = new int[0];
         int steps = 16 * (song ? bars : s.bars);
-        SynthCore k = new SynthCore(); k.song = s; float[][] kit = new float[8][]; UserKits.Kit own = UserKits.get(app, s.userKit); for (int i = 0; i < 8; i++) kit[i] = one(own, s.kit, i, core.tuning); k.kit = kit; k.tuning = core.tuning;
+        SynthCore k = new SynthCore(); k.song = s; float[][] kit = new float[8][]; UserKits.Kit own = UserKits.get(app, s.userKit); for (int i = 0; i < 8; i++) kit[i] = one(own, s.kit, i, core.tuning); k.kit = kit; k.tuning = core.tuning; for (int i = 0; i < s.lanes; i++) k.clips[i] = UserKits.clip(app, s.laneFile[i]);
         System.arraycopy(core.custom, 0, k.custom, 0, 4);
         float[] o = new float[1920]; k.render(new float[9600], 4800); // lets the mixer settle
         long frames = (long) (steps * (double) SynthCore.SR * 15 / Math.max(40, Math.min(240, s.bpm))) + SynthCore.SR * 3; frames = (frames + 959) / 960 * 960;
