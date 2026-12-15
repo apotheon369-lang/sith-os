@@ -124,7 +124,9 @@ final class AlbumVault extends FrameLayout implements Live {
 
     // Browse page views
     private final LinearLayout browsePage;
-    private final EditText searchInput;
+    private final EditText searchInput, albumInput;
+    /** Live shows whose artists allow sharing; the collection page states the terms. */
+    private static final String LIVE = "https://archive.org/details/etree";
     private final ImageView searchClear;
     private final ListView gridList;
     private final GridAdapter gridAdapter;
@@ -263,7 +265,7 @@ final class AlbumVault extends FrameLayout implements Live {
         titleLine.addView(runeWord, runeLp);
         titleStack.addView(titleLine);
 
-        TextView subtitle = T.text(c, "Free Creative Commons albums", 12, T.DIM);
+        TextView subtitle = T.text(c, "Free, legal albums and live shows", 12, T.DIM);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
         subLp.topMargin = T.dp(2);
         titleStack.addView(subtitle, subLp);
@@ -284,44 +286,14 @@ final class AlbumVault extends FrameLayout implements Live {
         ImageView searchIcon = glyphView(c, "search", T.DIM);
         searchBox.addView(searchIcon, new LinearLayout.LayoutParams(T.dp(20), T.dp(20)));
 
-        searchInput = new EditText(c);
-        searchInput.setBackground(null);
-        searchInput.setTypeface(T.body());
-        searchInput.setTextSize(14);
-        searchInput.setTextColor(T.INK);
-        searchInput.setHintTextColor(T.DIM);
-        searchInput.setHint("Search albums or artists");
-        searchInput.setSingleLine(true);
-        searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        searchInput.setPadding(T.dp(10), T.dp(12), T.dp(6), T.dp(12));
-        searchInput.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEARCH
-                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN)) {
-                main.removeCallbacks(searchDebounce);
-                hideKeyboard();
-                startSearch(true);
-                return true;
-            }
-            return false;
-        });
-        searchInput.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable s) {
-                String txt = s == null ? "" : s.toString().trim();
-                searchClear.setVisibility(txt.isEmpty() ? GONE : VISIBLE);
-                if (!txt.equals(currentQuery)) {
-                    currentQuery = txt;
-                    main.removeCallbacks(searchDebounce);
-                    main.postDelayed(searchDebounce, 450);
-                }
-            }
-        });
+        searchInput = field(c, "Artist"); albumInput = field(c, "Album");
+        searchInput.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         searchBox.addView(searchInput, new LinearLayout.LayoutParams(0, -2, 1f));
 
         searchClear = iconButton(c, "close", T.DIM, "Clear search", () -> {
             currentQuery = "";
             searchInput.setText("");
+            albumInput.setText("");
             main.removeCallbacks(searchDebounce);
             hideKeyboard();
             startSearch(true);
@@ -332,6 +304,17 @@ final class AlbumVault extends FrameLayout implements Live {
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(-1, -2);
         searchLp.setMargins(T.dp(16), T.dp(4), T.dp(16), T.dp(8));
         browsePage.addView(searchBox, searchLp);
+        LinearLayout albumRow = new LinearLayout(c);
+        albumRow.setGravity(Gravity.CENTER_VERTICAL);
+        albumInput.setBackground(T.round(T.RAISED, 18, T.LINE));
+        albumInput.setPadding(T.dp(42), T.dp(12), T.dp(12), T.dp(12));
+        albumRow.addView(albumInput, new LinearLayout.LayoutParams(0, T.dp(48), 1f));
+        TextView find = T.text(c, "Find it", 15, T.INK);
+        find.setGravity(Gravity.CENTER); find.setBackground(T.hot(18)); find.setPadding(T.dp(22), 0, T.dp(22), 0);
+        T.tap(find, this::find);
+        LinearLayout.LayoutParams findLp = new LinearLayout.LayoutParams(-2, T.dp(48)); findLp.leftMargin = T.dp(8); albumRow.addView(find, findLp);
+        LinearLayout.LayoutParams albumLp = new LinearLayout.LayoutParams(-1, -2); albumLp.setMargins(T.dp(16), 0, T.dp(16), T.dp(8));
+        browsePage.addView(albumRow, albumLp);
 
         // Mood chips strip
         HorizontalScrollView chipsScroll = new HorizontalScrollView(c);
@@ -919,6 +902,28 @@ final class AlbumVault extends FrameLayout implements Live {
         }
     }
 
+    private EditText field(Context c, String hint) {
+        EditText e = new EditText(c);
+        e.setBackground(null); e.setTypeface(T.body()); e.setTextSize(15); e.setTextColor(T.INK); e.setHintTextColor(T.DIM); e.setHint(hint);
+        e.setSingleLine(true); e.setImeOptions(EditorInfo.IME_ACTION_SEARCH); e.setPadding(T.dp(10), T.dp(12), T.dp(6), T.dp(12));
+        e.setOnEditorActionListener((v, action, event) -> { if (action == EditorInfo.IME_ACTION_SEARCH) { find(); return true; } return false; });
+        e.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                String artist = searchInput.getText().toString().trim(), album = albumInput.getText().toString().trim();
+                String q = artist.isEmpty() && album.isEmpty() ? "" : artist + "\n" + album;
+                searchClear.setVisibility(q.isEmpty() ? GONE : VISIBLE);
+                if (q.equals(currentQuery)) return;
+                currentQuery = q; main.removeCallbacks(searchDebounce); main.postDelayed(searchDebounce, 700);
+            }
+        });
+        return e;
+    }
+    private void find() { main.removeCallbacks(searchDebounce); hideKeyboard(); startSearch(true); }
+    /** Nothing free and legal was found: look where the artist sells or streams it, in the browser. */
+    private void elsewhere(String site) { host.start(new Intent(Intent.ACTION_VIEW, Uri.parse(site + Uri.encode(currentQuery.replace('\n', ' ').trim())))); }
+
     private void startSearch(boolean reset) {
         if (!shown) return;
         if (reset) {
@@ -1019,21 +1024,13 @@ final class AlbumVault extends FrameLayout implements Live {
                 hasMore = hasMoreNow;
                 gridAdapter.notifyDataSetChanged();
                 if (albums.isEmpty()) {
-                    boolean filtered = selectedMood != null || !currentQuery.isEmpty();
-                    showBrowseState("No albums found",
-                            filtered ? "No Creative Commons MP3 albums matched that filter."
-                                     : "No albums came back right now.",
-                            filtered ? "Show all albums" : "Try again",
-                            () -> {
-                                if (filtered) {
-                                    selectedMood = null;
-                                    updateMoodChips();
-                                    currentQuery = "";
-                                    searchInput.setText("");
-                                    main.removeCallbacks(searchDebounce);
-                                }
-                                startSearch(true);
-                            }, null, null);
+                    if (!currentQuery.isEmpty()) {
+                        showBrowseState("Not in the free libraries", "No free, legal copy of that turned up. You can look for it on Bandcamp, where the artist gets paid, or listen on YouTube.",
+                                "Search Bandcamp", () -> elsewhere("https://bandcamp.com/search?q="), "Search YouTube", () -> elsewhere("https://www.youtube.com/results?search_query="));
+                    } else {
+                        showBrowseState("No albums found", "No albums came back right now.", selectedMood != null ? "Show all albums" : "Try again",
+                                () -> { selectedMood = null; updateMoodChips(); startSearch(true); }, null, null);
+                    }
                 } else {
                     browseStateCard.setVisibility(GONE);
                     gridList.setVisibility(VISIBLE);
@@ -1954,7 +1951,9 @@ final class AlbumVault extends FrameLayout implements Live {
     // --- Archive.org API & Parsing ---
 
     private static String buildSearchUrl(String mood, String userQuery, int page) {
-        StringBuilder q = new StringBuilder("collection:netlabels AND mediatype:audio AND licenseurl:*creativecommons*");
+        StringBuilder q = new StringBuilder(userQuery.isEmpty()
+                ? "collection:netlabels AND mediatype:audio AND licenseurl:*creativecommons*"
+                : "((collection:netlabels AND licenseurl:*creativecommons*) OR (collection:etree AND -collection:stream_only))");
         if (mood != null) {
             q.append(" AND ").append(moodQuery(mood));
         }
@@ -1971,9 +1970,8 @@ final class AlbumVault extends FrameLayout implements Live {
                 .append("&fl%5B%5D=year")
                 .append("&fl%5B%5D=downloads")
                 .append("&fl%5B%5D=format");
-        if (terms.isEmpty()) {
-            u.append("&sort%5B%5D=downloads%20desc");
-        }
+        u.append("&fl%5B%5D=collection");
+        u.append("&sort%5B%5D=downloads%20desc"); // the most loved first
         u.append("&rows=").append(PAGE_SIZE)
                 .append("&page=").append(page)
                 .append("&output=json");
@@ -1992,23 +1990,26 @@ final class AlbumVault extends FrameLayout implements Live {
         }
     }
 
+    /** Artist, newline, album: every artist word must be in the creator; album words in the title, or the date for live shows. */
     private static String buildUserTerms(String raw) {
-        if (raw == null) return "";
-        String[] parts = raw.trim().split("\\s+");
-        StringBuilder sb = new StringBuilder();
-        for (String p : parts) {
-            String clean = p.replace("\"", "").replace("\\", "").trim();
-            if (clean.isEmpty()) continue;
-            if (sb.length() > 0) sb.append(" AND ");
-            sb.append('"').append(clean).append('"');
-        }
+        if (raw == null || raw.isEmpty()) return "";
+        int n = raw.indexOf('\n'); StringBuilder sb = new StringBuilder();
+        terms(sb, n < 0 ? raw : raw.substring(0, n), "creator"); terms(sb, n < 0 ? "" : raw.substring(n + 1), "title");
         return sb.toString();
+    }
+    private static void terms(StringBuilder sb, String text, String field) {
+        for (String w : text.split("[^\\p{L}\\p{N}]+")) {
+            if (w.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(" AND ");
+            sb.append(field).append(":\"").append(w).append('"');
+        }
     }
 
     private static Album parseSearchDoc(JSONObject d) {
         if (d == null) return null;
         String id = firstString(d, "identifier");
         String license = firstString(d, "licenseurl");
+        if (!hasValidLicense(license) && String.valueOf(d.opt("collection")).contains("etree")) license = LIVE;
         if (id.isEmpty() || !hasValidLicense(license)) return null;
         if (!hasMp3Format(d)) return null;
 
@@ -2160,6 +2161,7 @@ final class AlbumVault extends FrameLayout implements Live {
     }
 
     private static String licenseLabel(String url) {
+        if (LIVE.equals(url)) return "Live show, shared with the artist's permission";
         String s = url.trim().toLowerCase(Locale.US);
         if (s.contains("creativecommons.org/publicdomain/zero")) return "Creative Commons CC0 (Public Domain)";
         if (s.contains("creativecommons.org/publicdomain/mark")) return "Public Domain Mark";
@@ -2627,6 +2629,7 @@ final class AlbumVault extends FrameLayout implements Live {
     }
 
     private static String compactCcBadge(String url) {
+        if (LIVE.equals(url)) return "Live show";
         String s = url == null ? "" : url.toLowerCase(Locale.US);
         if (s.contains("publicdomain/zero")) return "CC0";
         if (s.contains("publicdomain/mark")) return "Public domain";
