@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stands in until codex is installed; the real one in ~/.local/bin comes first after that.
+[ -x "$HOME/.local/bin/codex" ] || sith-get codex || { echo "codex isn't installed yet. Check the connection and try again."; exit 1; }
+exec "$HOME/.local/bin/codex" "$@"

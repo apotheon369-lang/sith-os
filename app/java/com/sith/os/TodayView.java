@@ -131,6 +131,7 @@ class TodayView extends ScrollView implements Live {
         header.addView(dateView, dateLp);
 
         content.addView(header, sectionLp(0));
+        content.addView(new SithBar(c, h, ""), sectionLp(16));
 
         // 2. Calendar card
         LinearLayout calCard = makeCard(c);
@@ -276,7 +277,7 @@ class TodayView extends ScrollView implements Live {
         if (top == lastInsetTop && bottom == lastInsetBottom) return;
         lastInsetTop = top;
         lastInsetBottom = bottom;
-        content.setPadding(T.dp(16), top + T.dp(24), T.dp(16), bottom + T.dp(32));
+        content.setPadding(T.dp(16), T.dp(12), T.dp(16), T.dp(24)); // the pager already stands clear of both bars
     }
 
     private void updateGreeting() {

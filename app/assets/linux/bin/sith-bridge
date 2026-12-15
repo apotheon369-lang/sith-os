@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+# sith-bridge: the link between this Linux and the phone's Android, over wireless debugging (adb).
+#   sith-bridge pair [IP:PORT] [CODE]   one time: pair with Android, then bind Sith Panels
+#   sith-bridge connect                 find the wireless-debugging port and connect
+#   sith-bridge bind                    give Sith Panels its powers (WRITE_SECURE_SETTINGS, overlay)
+#   sith-bridge install <apk>           install or update an app
+#   sith-bridge shizuku                 start Shizuku (after every reboot)
+#   sith-bridge watch                   stay connected: reconnect whenever DEBUG is armed
+#   sith-bridge ignite                  what the IGNITE tile runs: the server, with a status banner
+#   sith-bridge alive                   JSON for the tile: {server, adb}
+#   sith-bridge serve                   run the bridge server for the app (Purge); keep the window open
+#   sith-bridge shot | rec [secs]       screenshot / screen recording into the phone's Pictures/Movies
+#   sith-bridge backup-notes | sync     back up SITH SANCTUM notes / commit and push every ~/sith-* repo
+#   sith-bridge report                  battery, memory and the hungriest apps
+#   sith-bridge status | shell <cmd…>
+set -uo pipefail
+PKG=com.sith.panels
+R=$'\e[38;5;197m'; D=$'\e[2m'; B=$'\e[1m'; N=$'\e[0m'
+say() { printf '%s◆%s %s\n' "$R" "$N" "$*"; }
+die() { printf '%s✖%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
+
+media_scan() { adb shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://$1'" >/dev/null 2>&1; true; }
+
+dev() { adb devices 2>/dev/null | awk 'NR>1 && $2=="device"{print $1; exit}'; }
+
+# open TCP ports on localhost in the range Android picks for wireless debugging
+scan() {
+  python3 -I - <<'PY'
+import asyncio
+async def probe(p, sem, out):
+    async with sem:
+        try:
+            r, w = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", p), 0.25)
+            w.close(); out.append(p)
+        except Exception:
+            pass
+async def main():
+    sem, out = asyncio.Semaphore(800), []
+    await asyncio.gather(*(probe(p, sem, out) for p in range(30000, 50000)))
+    print(" ".join(map(str, sorted(out))))
+asyncio.run(main())
+PY
+}
+
+connect() {
+  local d; d=$(dev); [ -n "$d" ] && { say "bridge up: ${B}$d${N}"; return 0; }
+  # 1) mDNS: Android announces the port
+  local hp
+  for hp in $(timeout 4 adb mdns services 2>/dev/null | awk '/_adb-tls-connect/{print $NF}'); do
+    adb connect "$hp" 2>&1 | grep -q "connected to" && { say "bridge up via mDNS: ${B}$hp${N}"; return 0; }
+  done
+  # 2) a fixed port from an earlier `adb tcpip`
+  adb connect 127.0.0.1:5555 2>&1 | grep -q "connected to" && [ -n "$(dev)" ] && { say "bridge up: 127.0.0.1:5555"; return 0; }
+  # 3) sweep localhost
+  say "scanning for the debug port…"
+  local p
+  for p in $(scan); do
+    out=$(timeout 4 adb connect "127.0.0.1:$p" 2>&1)
+    if echo "$out" | grep -q "connected to"; then
+      sleep 0.5
+      if [ -n "$(dev)" ]; then say "bridge up: ${B}127.0.0.1:$p${N}"; return 0; fi
+      adb disconnect "127.0.0.1:$p" >/dev/null 2>&1
+    fi
+  done
+  return 1
+}
+
+need() { connect || die "no bridge. Is Wireless debugging ON (DEBUG orb, tile, or Settings) and has this Linux been paired? Run: sith-bridge pair"; }
+
+bind() {
+  need
+  adb shell pm list packages "$PKG" | grep -q "$PKG" || die "Sith Panels isn't installed yet"
+  adb shell pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS && say "WRITE_SECURE_SETTINGS granted: DEBUG, WARP, SHIELD, AWAKE unlocked"
+  adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow && say "overlay power granted"
+  adb shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1 && say "Sith Panels opened. The edge is armed."
+}
+
+pair() {
+  # accepts: pair CODE | pair IP:PORT CODE | pair PORT CODE (any order)
+  local hp="" code="" a
+  for a in "$@"; do
+    if [[ $a =~ ^[0-9]{6}$ ]]; then code=$a
+    elif [[ $a =~ ^[0-9]{4,5}$ ]]; then hp="127.0.0.1:$a"
+    elif [[ $a =~ ^[0-9.]+:[0-9]+$ ]]; then hp=$a
+    fi
+  done
+  if [ -z "$code" ]; then
+    echo "${D}Phone: Wireless debugging › Pair device with pairing code.${N}"
+    echo "${D}The code dies if that dialog closes: keep Settings and this terminal side by side (split screen / pop-up).${N}"
+    while :; do
+      read -rp "  6-digit code (add the IP:port if you like): " a b || exit 1
+      for x in $a ${b:-}; do
+        if [[ $x =~ ^[0-9]{6}$ ]]; then code=$x
+        elif [[ $x =~ ^[0-9.]+:[0-9]+$ ]]; then hp=$x
+        elif [[ $x =~ ^[0-9]{4,5}$ ]]; then hp="127.0.0.1:$x"; fi
+      done
+      [ -n "$code" ] && break
+      echo "  ${R}that's not a 6-digit code${N}"
+    done
+  fi
+  try_pair() { local o; o=$(timeout 8 adb pair "$1" "$code" 2>&1); echo "$o" | grep -q "Successfully paired"; }
+  local ok=""
+  if [ -n "$hp" ]; then
+    try_pair "$hp" && ok=$hp
+  else
+    hp=$(timeout 4 adb mdns services 2>/dev/null | awk '/_adb-tls-pairing/{print $NF; exit}')
+    if [ -n "$hp" ] && try_pair "$hp"; then ok=$hp
+    else
+      say "looking for the pairing port…"
+      local p
+      for p in $(scan); do try_pair "127.0.0.1:$p" && { ok="127.0.0.1:$p"; break; }; done
+    fi
+  fi
+  [ -n "$ok" ] || die "pairing failed. Keep the pairing dialog open (split screen), then run sith-bridge pair again with the new code"
+  say "paired via $ok. This Linux is trusted now (key in ~/.android/adbkey)"
+  sleep 1
+  bind
+}
+
+shizuku() {
+  need
+  local p lib
+  p=$(adb shell pm path moe.shizuku.privileged.api 2>/dev/null | head -1 | sed 's/^package://;s/base\.apk.*$//' | tr -d '\r')
+  [ -n "$p" ] || die "Shizuku isn't installed"
+  lib=$(adb shell "ls ${p}lib/*/libshizuku.so 2>/dev/null" | head -1 | tr -d '\r')
+  if [ -n "$lib" ]; then adb shell "$lib"; else adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh; fi
+}
+
+watch() {
+  say "watching: arm DEBUG on the phone and I connect. Ctrl+C stops."
+  local was=""
+  while :; do
+    if [ -z "$(dev)" ]; then
+      if connect >/dev/null 2>&1; then say "bridge up: $(dev)"; omalauncher notify "Sith bridge up" "Linux is connected to Android" >/dev/null 2>&1; was=1; fi
+    elif [ -z "$was" ]; then was=1; say "bridge up: $(dev)"; fi
+    if [ -z "$(dev)" ] && [ -n "$was" ]; then was=""; say "bridge down"; fi
+    sleep 4
+  done
+}
+
+case "${1:-status}" in
+  pair) shift; pair "$@" ;;
+  connect) connect || die "no bridge (Wireless debugging off, or not paired yet: sith-bridge pair)" ;;
+  bind|grant) bind ;;
+  install) shift; [ -f "${1:-}" ] || die "usage: sith-bridge install <file.apk>"; need; adb install -r "$1" ;;
+  shizuku) shizuku ;;
+  watch) watch ;;
+  alive) curl -s -m 3 127.0.0.1:7717/alive 2>/dev/null || echo '{"server":false,"adb":false}' ;;
+  ignite)
+    printf '%s' "$R"; cat <<'ART'
+      ◆  S I T H  //  B R I D G E  ◆
+ART
+    printf '%s' "$N"
+    if curl -s -m 2 127.0.0.1:7717/alive >/dev/null 2>&1; then
+      say "the bridge is already online in another window. Closing in 3s."; sleep 3; exit 0
+    fi
+    say "keep this window open (leave it in recent apps). Purge and the bridge live while it does."
+    exec python3 -I "$(dirname "$(readlink -f "$0")")/sith-serve.py" "$(readlink -f "$0")" connect ;;
+  serve) exec python3 -I "$(dirname "$(readlink -f "$0")")/sith-serve.py" "$(readlink -f "$0")" connect ;;
+  shell) shift; need >/dev/null; adb shell "$@" ;;
+  shot)
+    need >/dev/null; sleep 1; f="/sdcard/Pictures/Sith/sith-$(date +%Y%m%d-%H%M%S).png"
+    adb shell "mkdir -p /sdcard/Pictures/Sith && screencap -p '$f'" && media_scan "$f" && say "saved to Pictures/Sith: ${f##*/}" ;;
+  rec)
+    need >/dev/null; t="${2:-30}"; f="/sdcard/Movies/Sith/rec-$(date +%Y%m%d-%H%M%S).mp4"
+    say "recording ${t}s…"; adb shell "mkdir -p /sdcard/Movies/Sith && screenrecord --time-limit $t '$f'" && media_scan "$f" && say "saved to Movies/Sith: ${f##*/}" ;;
+  backup-notes)
+    need >/dev/null; d=~/backups/sanctum-$(date +%Y%m%d-%H%M%S); mkdir -p "$d"
+    adb pull "/sdcard/Documents/SITH SANCTUM" "$d" >/dev/null 2>&1 || die "no notes folder found"
+    (cd ~/backups && tar czf "${d##*/}.tar.gz" "${d##*/}" && rm -rf "$d")
+    say "notes backed up: ~/backups/${d##*/}.tar.gz ($(du -h ~/backups/"${d##*/}".tar.gz | cut -f1))"
+    ls -1t ~/backups/sanctum-*.tar.gz 2>/dev/null | tail -n +11 | xargs -r rm -f ;;
+  sync)
+    for r in ~/sith-*/; do
+      [ -d "$r/.git" ] || continue; cd "$r" || continue
+      git add -A
+      if ! git diff --cached --quiet; then git commit -q -m "Sync from Sith Forge $(date '+%Y-%m-%d %H:%M')" && say "${r%/}: committed"; fi
+      if git remote get-url origin >/dev/null 2>&1; then git push -q origin HEAD 2>&1 | tail -2; say "$(basename "$r"): pushed"; else say "$(basename "$r"): no GitHub remote yet"; fi
+    done ;;
+  report)
+    need >/dev/null
+    b=$(omalauncher battery 2>/dev/null); echo "BATTERY  $(echo "$b" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(f"{d["level"]}%  {d["status"]}  {d.get("temp","?")}°C  health {d.get("health","?")}")' 2>/dev/null)"
+    adb shell dumpsys meminfo | awk '/Total RAM|Free RAM|Used RAM/{sub(/\(.*$/,""); print "MEMORY  "$0}'
+    adb shell df -h /data | awk 'NR==2{print "STORAGE  "$3" used of "$2" ("$5")"}'
+    echo "APPS     $(adb shell pm list packages | wc -l) installed, $(adb shell pm list packages -d | wc -l) frozen"
+    echo; echo "HUNGRIEST APPS (RAM)"
+    adb shell dumpsys meminfo | sed -n '/Total PSS by process/,/^$/p' | sed -n '2,9p' | sed -E 's/^ *([0-9,]+)K: ([^ ]+).*/  \1K  \2/' ;;
+  health)
+    python3 - <<'PY'
+import json, os, shutil, subprocess, urllib.request
+def sh(c):
+    try: return subprocess.check_output(c, shell=True, text=True, stderr=subprocess.DEVNULL, timeout=4).strip()
+    except Exception: return ""
+alive = {"server": False, "adb": False}
+try:
+    with urllib.request.urlopen("http://127.0.0.1:7717/alive", timeout=2) as r:
+        alive = json.loads(r.read().decode())
+except Exception:
+    pass
+dev = sh("adb devices | awk 'NR>1 && $2==\"device\"{print $1; exit}'")
+bound = False
+if dev:
+    bound = "granted=true" in sh("adb shell dumpsys package com.sith.panels | grep WRITE_SECURE_SETTINGS")
+conf = os.path.expanduser("~/.config/sith")
+tok = os.path.exists(os.path.join(conf, "token"))
+jlines = 0
+jpath = os.path.join(conf, "journal.log")
+if os.path.exists(jpath):
+    jlines = sum(1 for _ in open(jpath, errors="ignore"))
+mem = sh("free -m | awk '/Mem:/ {print $3\"/\"$2\" MB\"}'")
+disk = sh("df -h / | awk 'NR==2{print $3\"/\"$2\" (\"$5\")\"}'")
+up = sh("uptime -p 2>/dev/null || awk '{printf \"%dh %dm\", $1/3600, ($1%3600)/60}' /proc/uptime")
+agents = {k: bool(shutil.which(k)) for k in ("agy", "claude", "codex", "sith-empire")}
+repos = sorted(os.path.basename(p) for p in [os.path.expanduser(f"~/{x}") for x in os.listdir(os.path.expanduser("~"))] if os.path.basename(p).startswith("sith-") and os.path.isdir(p))
+score = 100
+issues = []
+if not alive.get("server"): score -= 25; issues.append("Bridge HTTP server offline (port 7717)")
+if not dev: score -= 30; issues.append("ADB wireless debug disconnected")
+if dev and not bound: score -= 15; issues.append("Sith Panels not bound (run Bind)")
+if not tok: score -= 10; issues.append("Auth token not initialized")
+if not all(agents.values()): score -= 10; issues.append("Missing CLI agent binary")
+print(json.dumps({
+    "server": bool(alive.get("server")),
+    "adb": bool(dev),
+    "device": dev or "none",
+    "bound": bound,
+    "token": tok,
+    "journal": jlines,
+    "mem": mem or "?",
+    "disk": disk or "?",
+    "uptime": up or "?",
+    "agents": agents,
+    "repos": repos,
+    "score": max(0, score),
+    "issues": issues,
+}))
+PY
+    ;;
+  status)
+    d=$(dev)
+    if [ -n "$d" ]; then
+      say "bridge up: ${B}$d${N}"
+      g=$(adb shell dumpsys package $PKG 2>/dev/null | grep -c 'WRITE_SECURE_SETTINGS: granted=true')
+      [ "$g" -gt 0 ] && say "Sith Panels: bound" || say "Sith Panels: not bound (sith-bridge bind)"
+    else say "bridge down. sith-bridge connect"; fi ;;
+  -h|--help|help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown: $1 (sith-bridge help)" ;;
+esac

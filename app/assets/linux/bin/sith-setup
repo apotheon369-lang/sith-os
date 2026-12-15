@@ -1,0 +1,10 @@
+#!/bin/bash
+# First start: the few packages the agents and their plugins need. Safe to run again.
+mkdir -p /var/lib/sith /run/lock; exec 9>/var/lib/sith/lock; flock -n 9 || { echo "Setup is running in another tab."; flock 9; }
+[ -e /var/lib/sith/ready ] && [ "$1" != again ] && exit 0
+echo; printf '\e[38;5;197mSith Linux\e[0m  first start: getting the basics (about 60 MB).\n\n'
+export DEBIAN_FRONTEND=noninteractive
+dpkg --configure -a >/dev/null 2>&1
+if apt-get update -q && apt-get install -yq --no-install-recommends ca-certificates curl git less nano procps ripgrep python3-minimal python3 unzip xz-utils file openssh-client tzdata; then
+  apt-get clean; touch /var/lib/sith/ready; printf '\nReady. Type \e[38;5;197mclaude\e[0m, \e[38;5;197mcodex\e[0m or \e[38;5;197magy\e[0m: each installs itself the first time.\n\n'
+else printf '\nThe basics could not be installed. Check the connection, then type: sith-setup\n\n'; exit 1; fi

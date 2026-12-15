@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stands in until npm is installed, then gets it on first use.
+real() { PATH=/usr/bin:/opt/node/bin command -v npm; }
+f=$(real) || { sith-get node >&2 && f=$(real); } || exit 1
+exec "$f" "$@"

@@ -260,6 +260,9 @@ final class HomePager extends FrameLayout implements Live {
 
     // ---- Required API ----
 
+    /** The left page is showing. */
+    boolean onToday() { return currentPage == 0; }
+    boolean todayAtTop() { return todayView.getScrollY() == 0; }
     void goHome() {
         if (editing) stopEditing();
         if (todayView.getScrollY() != 0) todayView.scrollTo(0, 0);

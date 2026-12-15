@@ -111,7 +111,7 @@ final class ControlCenter extends FrameLayout implements Live {
         super(c);
         this.host = h;
         this.toggles = new Toggles(c, h);
-        this.mediaCard = new MediaCard(c, h);
+        this.mediaCard = new MediaCard(c, h); mediaCard.square();
         this.touchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
 
         setClickable(true);
@@ -134,14 +134,6 @@ final class ControlCenter extends FrameLayout implements Live {
         content.setClipChildren(false);
         content.setClipToPadding(false);
         scroller.addView(content, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        // Flexible top space pushes controls lower for comfortable one-handed reach.
-        View topSpacer = new View(c);
-        topSpacer.setOnClickListener(new OnClickListener() {
-            @Override public void onClick(View v) { host.dismiss(); }
-        });
-        LinearLayout.LayoutParams spacerLp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, T.dp(16), 1f);
-        content.addView(topSpacer, spacerLp);
 
         content.addView(buildHeader(c));
 
@@ -325,6 +317,12 @@ final class ControlCenter extends FrameLayout implements Live {
 
         // Bottom swipe-up handle
         content.addView(buildSwipeHandle(c));
+
+        // The space left over is below the controls; a tap there closes them.
+        View rest = new View(c);
+        rest.setOnClickListener(v -> host.dismiss());
+        content.addView(rest, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, T.dp(8), 1f));
+        content.addView(new SithBar(c, host, "controls"), new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         applyInsets();
     }

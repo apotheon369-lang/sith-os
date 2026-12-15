@@ -3,6 +3,10 @@ import os, pathlib, subprocess, sys, threading, time
 R = pathlib.Path(__file__).resolve().parent.parent
 J = R / "app/java/com/sith/os"
 MAX = int(os.environ.get("MAX", "6")); FLOOR = int(os.environ.get("FLOOR", "420")); only = set(sys.argv[1:])
+import fcntl
+_lock = open(R / "logs/swarm5.lock", "w")
+try: fcntl.flock(_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError: sys.exit("swarm5 is already running")
 jobs = [l.split("|", 2) for l in (R / "tasks/list5.txt").read_text().splitlines() if l.strip()]
 jobs = [j for j in jobs if (not only or j[0] in only) and not (J / f"{j[0]}.java").exists()]
 FILES = {"SynthEngine": ["SynthPatch"], "TermSheet": ["TermClient"], "NoticeCenter": ["NoticeService"]}

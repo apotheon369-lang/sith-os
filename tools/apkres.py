@@ -10,7 +10,7 @@ ATTR = {  # android.R.attr ids (from android.jar)
     "drawable": 0x01010199, "minSdkVersion": 0x0101020c, "versionCode": 0x0101021b, "versionName": 0x0101021c,
     "windowSoftInputMode": 0x0101022b, "targetSdkVersion": 0x01010270, "allowBackup": 0x01010280,
     "hardwareAccelerated": 0x010102d3, "roundIcon": 0x0101052c, "requestLegacyExternalStorage": 0x01010603,
-    "permission": 0x01010006, "value": 0x01010024, "foregroundServiceType": 0x01010599, "mimeType": 0x01010026, "usesCleartextTraffic": 0x010104ec,
+    "permission": 0x01010006, "value": 0x01010024, "foregroundServiceType": 0x01010599, "mimeType": 0x01010026, "usesCleartextTraffic": 0x010104ec, "extractNativeLibs": 0x010104ea, "maxSdkVersion": 0x01010271, "required": 0x0101028e,
 }
 T_REF, T_STR, T_DEC, T_HEX, T_BOOL = 0x01, 0x03, 0x10, 0x11, 0x12
 
@@ -154,13 +154,16 @@ def main(out):
     P = "android.permission."
     perms = [P + x for x in ("INTERNET", "ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE", "QUERY_ALL_PACKAGES", "REQUEST_DELETE_PACKAGES", "WRITE_SETTINGS",
              "WRITE_SECURE_SETTINGS", "ACCESS_NOTIFICATION_POLICY", "READ_CALENDAR", "READ_CONTACTS", "VIBRATE", "BLUETOOTH_CONNECT", "READ_PHONE_STATE",
-             "POST_NOTIFICATIONS", "WAKE_LOCK", "EXPAND_STATUS_BAR")]
+             "POST_NOTIFICATIONS", "WAKE_LOCK", "EXPAND_STATUS_BAR", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE")]
     A = lambda n: ("action", [("name", T_STR, n)], [])
     K = lambda n: ("category", [("name", T_STR, "android.intent.category." + n)], [])
     manifest = ("manifest", [("package", T_STR, pkg), ("versionCode", T_DEC, int(os.environ.get("VCODE", "1"))), ("versionName", T_STR, os.environ.get("VNAME", "1.0"))], [
         ("uses-sdk", [("minSdkVersion", T_DEC, 26), ("targetSdkVersion", T_DEC, 34)], []),
         *[("uses-permission", [("name", T_STR, p)], []) for p in perms],
-        ("application", [("label", T_STR, "Sith OS"), ("icon", T_REF, ICON), ("roundIcon", T_REF, ICON), ("allowBackup", T_BOOL, False),
+        ("uses-permission", [("name", T_STR, P + "WRITE_EXTERNAL_STORAGE"), ("maxSdkVersion", T_DEC, 28)], []),
+        # permissions imply hardware; without these lines tablets and phones that lack it are turned away
+        *[("uses-feature", [("name", T_STR, "android.hardware." + f), ("required", T_BOOL, False)], []) for f in ("telephony", "bluetooth", "wifi", "touchscreen", "screen.portrait", "camera", "camera.flash", "location")],
+        ("application", [("label", T_STR, "Sith OS"), ("icon", T_REF, ICON), ("roundIcon", T_REF, ICON), ("allowBackup", T_BOOL, False), ("extractNativeLibs", T_BOOL, True),
                          ("hardwareAccelerated", T_BOOL, True), ("theme", T_REF, 0x01030009)], [
             ("activity", [("name", T_STR, pkg + ".MainActivity"), ("exported", T_BOOL, True), ("launchMode", T_DEC, 2), ("stateNotNeeded", T_BOOL, True),
                           ("screenOrientation", T_DEC, 1), ("configChanges", T_HEX, 0xFB0), ("windowSoftInputMode", T_HEX, 0x10)], [
@@ -173,6 +176,8 @@ def main(out):
             ("service", [("name", T_STR, pkg + ".Sentinel"), ("exported", T_BOOL, True), ("label", T_STR, "Claude stop button"), ("permission", T_STR, P + "BIND_ACCESSIBILITY_SERVICE")],
                 [("intent-filter", [], [A("android.accessibilityservice.AccessibilityService")]),
                  ("meta-data", [("name", T_STR, "android.accessibilityservice"), ("resource", T_REF, 0x7F010004)], [])]),
+            ("service", [("name", T_STR, pkg + ".LinuxService"), ("exported", T_BOOL, False), ("foregroundServiceType", T_HEX, 0x40000000)],
+                [("property", [("name", T_STR, "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"), ("value", T_STR, "Keeps the terminal the user opened running")], [])]),
             ("receiver", [("name", T_STR, pkg + ".LinkReceiver"), ("exported", T_BOOL, True), ("permission", T_STR, P + "DUMP")], []),
         ]),
     ])

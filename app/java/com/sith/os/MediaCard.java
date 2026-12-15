@@ -61,7 +61,7 @@ final class MediaCard extends FrameLayout implements Live {
     private final FrameLayout openMusicBtn;
 
     private MediaController active;
-    private boolean shown;
+    private boolean shown, square;
     private boolean sessionsRegistered;
     private boolean noAccess;
     private long durationMs;
@@ -260,7 +260,7 @@ final class MediaCard extends FrameLayout implements Live {
         emptyTitle.setEllipsize(TextUtils.TruncateAt.END);
         emptyTextCol.addView(emptyTitle, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        emptySub = T.text(c, "Tap to open Sith Music", 12, T.DIM);
+        emptySub = T.text(c, "Nothing playing", 12, T.DIM);
         emptySub.setSingleLine(true);
         emptySub.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
@@ -286,6 +286,33 @@ final class MediaCard extends FrameLayout implements Live {
         emptyBox.addView(openMusicBtn, openLp);
 
         addView(emptyBox, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+    }
+
+    /** The square form for the control center: fits a box about 140 dp wide and 130 dp high inside. */
+    void square() {
+        square = true;
+        LinearLayout top = (LinearLayout) coverView.getParent();
+        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) coverView.getLayoutParams();
+        p.width = p.height = T.dp(40); p.rightMargin = T.dp(10);
+        top.setMinimumHeight(T.dp(40));
+        ((LinearLayout.LayoutParams) artistView.getLayoutParams()).topMargin = T.dp(2);
+        p = (LinearLayout.LayoutParams) seekLine.getLayoutParams(); p.height = T.dp(28); p.topMargin = T.dp(4);
+        timeRow.setVisibility(GONE);
+        LinearLayout controls = (LinearLayout) playBtn.getParent();
+        ((LinearLayout.LayoutParams) controls.getLayoutParams()).topMargin = T.dp(6);
+        for (int n = 0; n < controls.getChildCount(); n++) {
+            LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, T.dp(48), 1);
+            if (n > 0) q.leftMargin = T.dp(4);
+            controls.getChildAt(n).setLayoutParams(q);
+        }
+        // Nothing playing: the name on top, one wide button at the bottom.
+        emptyBox.setOrientation(LinearLayout.VERTICAL); emptyBox.setGravity(Gravity.START);
+        emptyBox.getLayoutParams().height = LayoutParams.MATCH_PARENT;
+        emptyBox.getChildAt(0).setVisibility(GONE);
+        emptyBox.getChildAt(1).setLayoutParams(new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        emptySub.setSingleLine(false); emptySub.setMaxLines(2);
+        accessBtn.setLayoutParams(new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, T.dp(48)));
+        openMusicBtn.setLayoutParams(new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, T.dp(48)));
     }
 
     private FrameLayout iconButton(Context c, Drawable glyph, Drawable bg, String desc, Runnable action) {
@@ -501,7 +528,7 @@ final class MediaCard extends FrameLayout implements Live {
         boolean seekable = durationMs > 0 && state != null && (state.getActions() & PlaybackState.ACTION_SEEK_TO) != 0;
         seekLine.configure(durationMs, seekable);
         if (durationMs > 0) {
-            timeRow.setVisibility(VISIBLE);
+            timeRow.setVisibility(square ? GONE : VISIBLE);
             durView.setText(formatTime(durationMs));
         } else {
             timeRow.setVisibility(GONE);
@@ -526,7 +553,7 @@ final class MediaCard extends FrameLayout implements Live {
             accessBtn.setVisibility(VISIBLE);
             openMusicBtn.setVisibility(GONE);
         } else {
-            emptySub.setText("Tap to open Sith Music");
+            emptySub.setText("Nothing playing");
             accessBtn.setVisibility(GONE);
             openMusicBtn.setVisibility(VISIBLE);
         }

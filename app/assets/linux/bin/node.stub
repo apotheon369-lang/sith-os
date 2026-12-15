@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stands in until node is installed, then gets it on first use.
+real() { PATH=/usr/bin:/opt/node/bin command -v node; }
+f=$(real) || { sith-get node >&2 && f=$(real); } || exit 1
+exec "$f" "$@"

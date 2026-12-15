@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stands in until adb is installed, then gets it on first use.
+real() { PATH=/usr/bin:/opt/node/bin command -v adb; }
+f=$(real) || { sith-get adb >&2 && f=$(real); } || exit 1
+exec "$f" "$@"

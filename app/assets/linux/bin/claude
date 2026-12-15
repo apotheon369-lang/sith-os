@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stands in until claude is installed; the real one in ~/.local/bin comes first after that.
+[ -x "$HOME/.local/bin/claude" ] || sith-get claude || { echo "claude isn't installed yet. Check the connection and try again."; exit 1; }
+exec "$HOME/.local/bin/claude" "$@"

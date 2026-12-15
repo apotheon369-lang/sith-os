@@ -12,7 +12,12 @@ for d, _, fs in os.walk(assets):
     for f in sorted(fs):
         p = os.path.join(d, f); files.append(("assets/" + os.path.relpath(p, assets), p))
 
-STORE_EXT = (".arsc", ".png", ".woff2")
+jni = os.path.join(os.path.dirname(assets), "jni")
+for d, _, fs in os.walk(jni):
+    for f in sorted(fs):
+        p = os.path.join(d, f); files.append(("lib/" + os.path.relpath(p, jni), p))
+
+STORE_EXT = (".arsc", ".png", ".woff2", ".tgz")
 with zipfile.ZipFile(out, "w") as z:
     for name, path in files:
         data = open(path, "rb").read()

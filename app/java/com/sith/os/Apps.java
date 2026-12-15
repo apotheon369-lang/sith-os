@@ -35,6 +35,8 @@ final class Apps {
         {"com.sec.android.app.myfiles", "files"}, {"com.incomm.spendwell", "card"}, {"com.samsung.android.app.find", "find"},
         {"com.samsung.android.app.notes", "notes"}, {"com.samsung.android.spay", "wallet"}, {"com.sec.android.app.clockpackage", "clock"},
         {"dev.redline.keyboard", "keyboard"}, {"moe.shizuku.privileged.api", "shizuku"}};
+    /** Parts of Sith OS that stand among the apps: what opens it, label, icon. */
+    private static final String[][] OURS = {{"synthia", "Synthia", "synthia"}, {"albums", "Album vault", "cup"}, {"forge", "Sith Forge", "ignite"}, {"terminal", "Terminal", "terminal"}, {"more", "More Sith apps", "store"}};
     private static final Map<String, String> ART = new HashMap<>();
     static { for (String[] k : KNOWN) ART.put(k[0], k[1]); }
     private static final Map<String, Drawable> CACHE = new HashMap<>();
@@ -62,6 +64,12 @@ final class Apps {
                 a.icon = new BitmapDrawable(c.getResources(), b);
                 synchronized (CACHE) { CACHE.put(T.theme.name + a.key(), a.icon); }
             }
+            out.add(a);
+        }
+        for (String[] o : OURS) {
+            App a = new App(c.getPackageName(), "#" + o[0], o[1], true, true);
+            synchronized (CACHE) { a.icon = CACHE.get(T.theme.name + a.key()); }
+            if (a.icon == null) { a.icon = new BitmapDrawable(c.getResources(), asset(c, o[2])); synchronized (CACHE) { CACHE.put(T.theme.name + a.key(), a.icon); } }
             out.add(a);
         }
         Collections.sort(out, (x, y) -> x.label.compareToIgnoreCase(y.label));

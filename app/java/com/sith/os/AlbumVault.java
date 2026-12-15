@@ -1688,6 +1688,7 @@ final class AlbumVault extends FrameLayout implements Live {
     }
 
     private void enqueueAlbumDownload(Album a, boolean allowMetered) {
+        if (!Shared.ready(host.activity())) return; // Android 8 and 9 ask first; tapping download again goes on
         DownloadManager dm = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
         if (dm == null) {
             showDetailNotice("Download Manager is not available on this phone.",

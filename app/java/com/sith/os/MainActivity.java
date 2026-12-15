@@ -94,12 +94,41 @@ public class MainActivity extends Activity implements Host {
     }
     private void handle(Intent i) {
         if (i != null && i.hasExtra("open")) open(i.getStringExtra("open"));
+        if (i != null && i.getBooleanExtra("pick", false)) { i.removeExtra("pick"); pickFile(); }
     }
     /** Terminal sessions a restart of the launcher would end. */
     int sessions() { return term == null ? 0 : term.alive(); }
     /** Starts home over in the new look, back in the Forge. */
     void reforge() {
         Apps.reset(); NoticeCenter.META_CACHE.evictAll(); setIntent(new Intent(this, MainActivity.class).putExtra("open", "forge")); recreate();
+    }
+    interface Files { void got(List<android.net.Uri> files); }
+    private static final int REQ_AUDIO = 77; private Files wanting;
+    /** Lets the user pick audio files; the answer is empty when they change their mind. */
+    void pickAudio(boolean many, Files f) {
+        wanting = f;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "application/ogg"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many);
+        try { startActivityForResult(i, REQ_AUDIO); } catch (RuntimeException e) { wanting = null; toast("No file picker on this phone"); }
+    }
+    /** For sith-import: one file of any kind, copied into Linux. */
+    private void pickFile() {
+        wanting = l -> {
+            final android.net.Uri u = l.isEmpty() ? null : l.get(0); String n = null;
+            if (u != null) try (android.database.Cursor q = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) { if (q != null && q.moveToFirst()) n = q.getString(0); } catch (RuntimeException ignored) {}
+            final String name = n; final Context a = getApplicationContext(); new Thread(() -> Linux.arrived(a, u, name), "linux-import").start();
+        };
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_AUDIO); } catch (RuntimeException e) { wanting = null; toast("No file picker on this phone"); }
+    }
+    @Override protected void onActivityResult(int req, int res, Intent d) {
+        super.onActivityResult(req, res, d); if (req != REQ_AUDIO || wanting == null) return;
+        List<android.net.Uri> l = new ArrayList<>();
+        if (res == RESULT_OK && d != null) { if (d.getClipData() != null) for (int i = 0; i < d.getClipData().getItemCount(); i++) l.add(d.getClipData().getItemAt(i).getUri()); else if (d.getData() != null) l.add(d.getData()); }
+        Files f = wanting; wanting = null; f.got(l);
+    }
+    /** From one menu to another: closes what is open first. */
+    void go(String n) {
+        while (sheets.size() > 1) close(sheets.get(sheets.size() - 2), false);
+        dismiss(); if (n.equals("home")) pager.goHome(); else open(n);
     }
     /** Opens a part by name; the app's shortcuts and tests use it. */
     private void open(String n) {
@@ -115,6 +144,8 @@ public class MainActivity extends Activity implements Host {
             case "forge": show(new ForgeSheet(this, this), 'b'); break;
             case "power": show(new PowerSheet(this, this), 'b'); break;
             case "albums": show(new AlbumVault(this, this), 'b'); break;
+            case "more": start(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://apotheon369-lang.github.io/sith-os/#apps"))); break;
+            case "synthia": show(new SynthiaSheet(this, this), 'b'); break;
             case "holocron": show(new Holocron(this, this), 'b'); break;
             case "tesseract": show(new Tesseract(this, this), 'f'); break;
             default:
@@ -122,6 +153,7 @@ public class MainActivity extends Activity implements Host {
     }
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i); setIntent(i);
+        if (i.getBooleanExtra("pick", false)) { handle(i); return; }
         while (!sheets.isEmpty()) close(sheets.get(sheets.size() - 1), false);
         if (i.hasExtra("open")) handle(i); else { pager.stopEditing(); pager.goHome(); }
     }
@@ -132,6 +164,7 @@ public class MainActivity extends Activity implements Host {
         if (!sheets.isEmpty()) {
             View v = sheets.get(sheets.size() - 1);
             if (v instanceof TermSheet && ((TermSheet) v).back()) return;
+            if (v instanceof SynthiaSheet && ((SynthiaSheet) v).back()) return;
             if (v instanceof SystemSheet && ((SystemSheet) v).back()) return;
             dismiss();
         } else if (pager.editing()) pager.stopEditing(); else pager.goHome();
@@ -147,6 +180,7 @@ public class MainActivity extends Activity implements Host {
     @Override public void toast(String t) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show(); }
     @Override public void launch(App a, View v) {
         if (a == null) return;
+        if (a.ours()) { open(a.cls.substring(1)); return; }
         if (a.pkg.equals("com.android.settings")) { open("system"); return; } // ours; its last row opens Android's
         Bundle o = v == null ? null : ActivityOptions.makeClipRevealAnimation(v, 0, 0, v.getWidth(), v.getHeight()).toBundle();
         try {
@@ -208,13 +242,15 @@ public class MainActivity extends Activity implements Host {
     /** Takes vertical swipes on home; everything else goes to the views. */
     private final class Root extends FrameLayout {
         private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
-        private float x, y; private boolean done; private VelocityTracker vt;
+        private float x, y; private boolean done, today, down; private VelocityTracker vt;
         Root(Context c) { super(c); }
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
             if (!sheets.isEmpty() || pager.editing()) return false;
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { x = e.getX(); y = e.getY(); done = false; return false; }
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { x = e.getX(); y = e.getY(); done = false; today = pager.onToday(); down = !today || pager.todayAtTop(); return false; }
             if (e.getActionMasked() != MotionEvent.ACTION_MOVE || e.getPointerCount() > 1) return false;
             float dx = Math.abs(e.getX() - x), dy = Math.abs(e.getY() - y);
+            // the left page scrolls: there a swipe up never opens the library, and down only works from its top
+            if (today && (e.getY() < y || !down)) return false;
             // the gesture bar's own strip stays Android's
             return dy > slop * 1.5f && dy > dx * 1.6f && y > top / 2f && y < getHeight() - bottom / 2f;
         }
@@ -222,7 +258,7 @@ public class MainActivity extends Activity implements Host {
             if (!sheets.isEmpty()) return false;
             if (e.getActionMasked() == MotionEvent.ACTION_MOVE && !done) {
                 float dy = e.getY() - y;
-                if (Math.abs(dy) > T.dp(36)) {
+                if (Math.abs(dy) > T.dp(36) && !(today && (dy < 0 || !down))) {
                     done = true; T.tick(this);
                     if (dy < 0) open("library");
                     else open(x < getWidth() / 3f ? "notices" : x > getWidth() * 2 / 3f ? "controls" : "search");

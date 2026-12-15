@@ -1,0 +1,21 @@
+Sith OS is built with these free programs. Thank you to the people who made them.
+
+PRoot (runs Linux without root), by Cedric Vincent, STMicroelectronics and the Termux project
+GNU General Public License, version 2 or later
+Source: https://github.com/termux/proot
+
+talloc, by Andrew Tridgell and the Samba team
+GNU Lesser General Public License, version 3 or later
+Source: https://www.samba.org/ftp/talloc/
+(its dependency name is changed from libtalloc.so.2 to libtalloc.so, nothing else)
+
+libandroid-shmem, by the Termux project
+BSD 3-Clause License
+Source: https://github.com/termux/libandroid-shmem
+
+Ubuntu Base 24.04, by Canonical and the Ubuntu and Debian communities
+Downloaded from ubuntu.com on first use. Each package's license is in /usr/share/doc inside Linux.
+
+Fonts
+The fonts come from open collections, mostly under the SIL Open Font License 1.1 or the Apache License 2.0.
+https://openfontlicense.org   https://www.apache.org/licenses/LICENSE-2.0

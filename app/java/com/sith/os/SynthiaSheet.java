@@ -1,0 +1,718 @@
+package com.sith.os;
+
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.net.Uri;
+import android.os.Build;
+import android.view.Choreographer;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Synthia, the beat studio: Beat, Play, Mix and Master over SynthEngine. */
+final class SynthiaSheet extends FrameLayout implements Live {
+    private interface Pick { void at(int i); }
+    private static final String SAVE = "synthia", TUNING = "synthiaTuning", CLICK = "synthiaClick", CLICK_VOL = "synthiaClickVolume", COUNT = "synthiaCountIn", SONGS = "synthiaSongs", BUFFERS = "synthiaBuffers", AUTO = "synthiaAuto";
+    private static final String[] TRACK = {"Kick", "Snare", "Clap", "Hat", "Open", "Perc", "808", "FX", "Bass", "Lead", "Keys", "Pad"};
+    private static final String[] TABS = {"Beat", "Song", "FX", "Play", "Mix", "Master"}, SYNTHS = {"Bass", "Lead", "Keys", "Pad"};
+    private static final int[] OCT = {36, 60, 48, 48};
+    private final Context c; private final Host h; private final SynthEngine e;
+    private final FrameLayout stage; private final ImageView playBtn; private final TextView bpm, lag; private final TextView[] tabs = new TextView[6];
+    private final ArrayDeque<String> undo = new ArrayDeque<>();
+    private View live; private View panel; private int tab, page, synth = 1, octave, track; private boolean lock = true, rec, shown, ticking, busy; private int seenDrops;
+    private TextView lagNow;
+
+    SynthiaSheet(Context c, Host h) {
+        super(c); this.c = c; this.h = h; e = SynthEngine.get(c);
+        e.tuning(h.store().get(TUNING, 4320) / 10f); e.metronome(h.store().get(CLICK, false), h.store().get(CLICK_VOL, 50) / 100f);
+        if (!e.playing()) { JSONObject o = h.store().object(SAVE); e.song(o.length() > 0 ? SynthSong.from(o) : first()); }
+        e.buffers(h.store().get(BUFFERS, 2));
+        LinearLayout col = column(); col.setPadding(T.dp(16), h.insetTop() + T.dp(8), T.dp(16), h.insetBottom() + T.dp(8)); addView(col, new LayoutParams(-1, -1));
+        LinearLayout top = row(); top.addView(T.heading(c, "Synthia", 26), new LinearLayout.LayoutParams(0, -2, 1));
+        lag = chip("Click", () -> { boolean on = !e.metronome(); h.store().put(CLICK, on); e.metronome(on, h.store().get(CLICK_VOL, 50) / 100f); head(); }); lag.setContentDescription("Metronome"); top.addView(lag, new LinearLayout.LayoutParams(-2, T.dp(40)));
+        top.addView(icon("gear", "Studio settings", this::settings), new LinearLayout.LayoutParams(T.dp(48), T.dp(48)));
+        top.addView(icon("close", "Close", h::dismiss), new LinearLayout.LayoutParams(T.dp(48), T.dp(48))); col.addView(top);
+        LinearLayout bar = row();
+        playBtn = new ImageView(c); playBtn.setPadding(T.dp(14), T.dp(14), T.dp(14), T.dp(14)); playBtn.setBackground(T.plate(26)); T.tap(playBtn, this::toggle); bar.addView(playBtn, new LinearLayout.LayoutParams(T.dp(52), T.dp(52)));
+        bpm = chip("", null); bpm.setOnTouchListener(new Tempo()); bpm.setBackground(T.round(T.CARD, 26, T.LINE)); LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, T.dp(52), 1); bl.leftMargin = bl.rightMargin = T.dp(8); bar.addView(bpm, bl);
+        TextView sh = chip("Shablam", this::shablam); sh.setTextSize(16); sh.setBackground(T.hot(26)); bar.addView(sh, new LinearLayout.LayoutParams(0, T.dp(52), 1.3f));
+        ImageView un = icon("back", "Undo", this::undo); bar.addView(un, new LinearLayout.LayoutParams(T.dp(48), T.dp(52)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = T.dp(6); col.addView(bar, p);
+        stage = new FrameLayout(c); p = new LinearLayout.LayoutParams(-1, 0, 1); p.topMargin = T.dp(10); col.addView(stage, p);
+        LinearLayout foot = row(); foot.setBackground(T.round(T.CARD, 26, T.LINE));
+        for (int i = 0; i < 6; i++) { final int k = i; tabs[i] = chip(TABS[i], () -> { sampler = null; tab = k; fill(); }); tabs[i].setPadding(0, 0, 0, 0); foot.addView(tabs[i], new LinearLayout.LayoutParams(0, T.dp(52), 1)); }
+        p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = T.dp(10); col.addView(foot, p);
+        head(); fill();
+    }
+    private static SynthSong first() { SynthSong s = SynthSong.fresh(); s.shablam("Trap", 66); return s; }
+    private SynthSong s() { return e.song(); }
+
+    // ---------------------------------------------------------------- pieces
+
+    private LinearLayout column() { LinearLayout l = new LinearLayout(c); l.setOrientation(LinearLayout.VERTICAL); return l; }
+    private LinearLayout row() { LinearLayout l = new LinearLayout(c); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
+    private TextView chip(String t, Runnable r) { TextView v = T.text(c, t, 14, T.INK); v.setGravity(Gravity.CENTER); v.setMaxLines(1); v.setEllipsize(android.text.TextUtils.TruncateAt.END); v.setPadding(T.dp(14), 0, T.dp(14), 0); if (r != null) T.tap(v, r); return v; }
+    private TextView chip(String t, boolean on, Runnable r) { TextView v = chip(t, r); v.setBackground(on ? T.hot(24) : T.round(T.CARD, 24, T.LINE)); v.setSelected(on); return v; }
+    private ImageView icon(String id, String says, Runnable r) { ImageView v = new ImageView(c); v.setImageDrawable(new Glyph(id, T.INK)); v.setPadding(T.dp(12), T.dp(12), T.dp(12), T.dp(12)); v.setContentDescription(says); T.tap(v, r); return v; }
+    private static LinearLayout.LayoutParams part(float w, int left) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, T.dp(48), w); p.leftMargin = T.dp(left); return p; }
+    private static LinearLayout.LayoutParams wide(int top) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, T.dp(48)); p.topMargin = T.dp(top); return p; }
+
+    private void head() {
+        lag.setBackground(e.metronome() ? T.hot(20) : T.round(T.CARD, 20, T.LINE)); lag.setTextColor(e.metronome() ? T.INK : T.DIM); lag.setSelected(e.metronome());
+        boolean on = e.playing(); playBtn.setImageDrawable(new Glyph(on ? "pause" : "play", on ? T.EMBER : T.INK)); playBtn.setContentDescription(on ? "Pause" : "Play");
+        bpm.setText(Math.round(s().bpm) + " BPM"); bpm.setContentDescription(Math.round(s().bpm) + " beats per minute. Drag sideways to change"); setKeepScreenOn(on);
+    }
+    private void toggle() { if (e.playing() && e.songMode() == (tab == 1)) e.pause(); else if (tab != 1) { e.play(); tick(); } else if (s().songLength() == 0) { h.toast("Tap the timeline to add a pattern first"); return; } else { e.playSong(bar < s().songLength() ? bar : 0); tick(); } head(); if (live != null) live.invalidate(); }
+    private final Runnable saver = this::save;
+    private void save() { h.store().put(SAVE, s().toJson()); }
+    private void changed() { removeCallbacks(saver); postDelayed(saver, 700); }
+    private void keep() { undo.push(s().toJson().toString()); while (undo.size() > 12) undo.removeLast(); }
+    private void undo() {
+        if (undo.isEmpty()) { h.toast("Nothing to undo"); return; }
+        try { e.song(SynthSong.from(new JSONObject(undo.pop()))); } catch (JSONException x) { return; }
+        changed(); head(); fill();
+    }
+    private void shablam() {
+        String[] n = new String[SynthSong.STYLES.length + 1]; n[0] = "Surprise me"; System.arraycopy(SynthSong.STYLES, 0, n, 1, n.length - 1);
+        pick("Pick a style", n, -1, i -> {
+            keep(); long seed = System.nanoTime(); s().shablam(i == 0 ? SynthSong.STYLES[(int) Math.floorMod(seed >> 8, (long) SynthSong.STYLES.length)] : n[i], seed); e.kit();
+            for (int k = 0; k < 4; k++) e.patch(k, null);
+            changed(); if (!e.playing() || e.songMode()) { if (tab == 1) tab = 0; e.play(); } tick(); head(); fill(); h.toast(s().style + " in " + s().key);
+        });
+    }
+    private final class Tempo implements OnTouchListener {
+        float x, from;
+        @Override public boolean onTouch(View v, MotionEvent m) {
+            if (m.getActionMasked() == MotionEvent.ACTION_DOWN) { x = m.getX(); from = s().bpm; T.tick(v); v.getParent().requestDisallowInterceptTouchEvent(true); }
+            else if (m.getActionMasked() == MotionEvent.ACTION_MOVE) { s().bpm = Math.max(40, Math.min(240, Math.round(from + (m.getX() - x) / T.dp(3)))); bpm.setText(Math.round(s().bpm) + " BPM"); }
+            else if (m.getActionMasked() == MotionEvent.ACTION_UP) changed();
+            return true;
+        }
+    }
+
+    // ---------------------------------------------------------------- frames, only while something plays and is seen
+
+    private void tick() { if (shown && !ticking) { ticking = true; Choreographer.getInstance().postFrameCallback(frame); } }
+    private int still;
+    private final Choreographer.FrameCallback frame = t -> {
+        ticking = false; if (!shown) return;
+        if (live != null) live.invalidate();
+        if (live instanceof Timeline) ((Timeline) live).follow();
+        if (lagNow != null) lagNow.setText(now());
+        auto();
+        still = SynthiaSheet.this.e.playing() ? 0 : still + 1;
+        if (still < 150) tick(); else still = 0;
+    };
+    private void auto() {
+        int d = e.dropouts(); if (d <= seenDrops) return;
+        boolean a = h.store().get(AUTO, true); seenDrops = d;
+        if (a && e.buffers() < 8) { e.buffers(e.buffers() + 1); h.store().put(BUFFERS, e.buffers()); }
+    }
+
+    // ---------------------------------------------------------------- tabs
+
+    private void fill() {
+        for (int i = 0; i < 6; i++) { tabs[i].setBackground(i == tab ? T.hot(26) : null); tabs[i].setTextColor(i == tab ? T.INK : T.DIM); tabs[i].setSelected(i == tab); }
+        stage.removeAllViews(); live = null; e.allOff();
+        LinearLayout l = column(); if (sampler != null) sampler(l); else if (tab == 0) { if (roll) roll(l); else beat(l); } else if (tab == 1) song(l); else if (tab == 2) effects(l); else if (tab == 3) playing(l); else if (tab == 4) mix(l); else { ScrollView sc = new ScrollView(c); sc.setVerticalScrollBarEnabled(false); master(l); sc.addView(l); stage.addView(sc); return; }
+        stage.addView(l, new LayoutParams(-1, -1));
+    }
+    private void beat(LinearLayout l) {
+        page = Math.min(page, s().bars - 1); LinearLayout a = row();
+        a.addView(chip("Kit: " + kitName(), false, this::kits), part(1.3f, 0));
+        a.addView(chip("Piano roll", true, () -> { roll = true; fill(); }), part(1, 6)); a.addView(chip("Pattern " + (char) ('A' + s().current), false, () -> { String[] n = new String[8]; for (int i = 0; i < 8; i++) n[i] = "Pattern " + (char) ('A' + i) + (empty(i) ? ", empty" : ""); pick("Pattern", n, s().current, i -> { s().current = i; changed(); fill(); }); }), part(.9f, 6)); l.addView(a);
+        Grid g = new Grid(); live = g; LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1); p.topMargin = T.dp(8); p.bottomMargin = T.dp(8); l.addView(g, p);
+        LinearLayout b = row();
+        for (int i = 0; i < 4; i++) { final int k = i; boolean has = i < s().bars;
+            TextView t = chip(has ? "Bar " + (i + 1) : "+", has && i == page, () -> { if (k >= s().bars) { keep(); addBar(); } else page = k; fill(); }); t.setPadding(0, 0, 0, 0); if (!has) { t.setContentDescription("Add a bar"); t.setTextColor(T.DIM); }
+            b.addView(t, part(1, i == 0 ? 0 : 6)); if (!has) break; }
+        ImageView tr = icon("trash", "Clear this pattern", () -> { keep(); s().clear(s().current); changed(); if (live != null) live.invalidate(); h.toast("Cleared. Undo brings it back"); }); b.addView(tr, new LinearLayout.LayoutParams(T.dp(48), T.dp(48))); l.addView(b);
+    }
+    // The song: a brush (pattern) and a length, tapped onto five lanes.
+    private static final String[] LANE = {"Drums", "Bass", "Lead", "Keys", "Pad"};
+    private static final int[] SPANS = {1, 2, 4, 8};
+    private int brush = -1, span = 4, bar, scrolled;
+    private void song(LinearLayout l) {
+        if (brush < 0) brush = s().current; bar = Math.min(bar, s().songBars - 1);
+        LinearLayout a = row(); for (int i = 0; i < 8; i++) { final int k = i; TextView t = chip("" + (char) ('A' + i), i == brush, () -> { brush = k; fill(); }); t.setPadding(0, 0, 0, 0); if (empty(i) && i != brush) t.setTextColor(T.alpha(T.DIM, .55f)); t.setContentDescription("Pattern " + (char) ('A' + i) + (empty(i) ? ", empty" : "")); a.addView(t, part(1, i == 0 ? 0 : 4)); } l.addView(a);
+        LinearLayout b = row(); TextView say = T.text(c, "Tap adds", 13, T.DIM); b.addView(say, new LinearLayout.LayoutParams(-2, -2));
+        for (int n : SPANS) { TextView t = chip(n == 1 ? "1 bar" : n + " bars", n == span, () -> { span = n; fill(); }); t.setPadding(0, 0, 0, 0); b.addView(t, part(1, 6)); } l.addView(b, wide(6));
+        LinearLayout m = row(); m.setGravity(Gravity.TOP); Lanes names = new Lanes(); m.addView(names, new LinearLayout.LayoutParams(T.dp(50), -1));
+        final HorizontalScrollView sc = new HorizontalScrollView(c); sc.setHorizontalScrollBarEnabled(false); sc.setOverScrollMode(OVER_SCROLL_NEVER); sc.setFillViewport(true);
+        Timeline t = new Timeline(sc); live = t; sc.addView(t, new FrameLayout.LayoutParams(-2, -1)); m.addView(sc, new LinearLayout.LayoutParams(0, -1, 1)); sc.setOnScrollChangeListener((v, x, y, ox, oy) -> scrolled = x); final int to = scrolled; sc.post(() -> sc.scrollTo(to, 0));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1); p.topMargin = p.bottomMargin = T.dp(8); l.addView(m, p);
+        TextView hint = T.text(c, s().songLength() == 0 ? "Tap a row to drop pattern " + (char) ('A' + brush) + " in, or let Synthia build the song." : "Tap to add or remove. Hold a clip to edit its pattern. Tap a bar number to start there.", 12, T.DIM); hint.setPadding(0, 0, 0, T.dp(8)); l.addView(hint);
+        LinearLayout d = row(); d.addView(chip("Build song", s().songLength() == 0, this::build), part(1.1f, 0)); d.addView(chip("+ Add bars", false, this::addBars), part(1.1f, 6)); d.addView(chip("Bar " + (bar + 1), false, this::barMenu), part(.8f, 6)); l.addView(d);
+    }
+    private void build() {
+        final int v = s().current; if (empty(v)) { h.toast("Pattern " + (char) ('A' + v) + " is empty. Make a beat first, or tap Shablam"); return; }
+        int other = v; for (int i = 1; i < 8 && other == v; i++) if (!empty((v + i) % 8)) other = (v + i) % 8; final int hook = other;
+        pick("Build a song from pattern " + (char) ('A' + v) + (hook == v ? "" : " and " + (char) ('A' + hook)), SynthSong.PLANS, -1, i -> { keep(); s().build(SynthSong.PLAN[i], v, hook); bar = scrolled = 0; changed(); e.playSong(0); tick(); head(); fill(); });
+    }
+    private void addBars() {
+        final int n = s().songBars; String[] q = {"4 empty bars", "8 empty bars", "Copy last 4 bars", "Copy last 8 bars"};
+        pick("Add to the end", q, -1, i -> { int k = i % 2 == 0 ? 4 : 8; boolean copy = i > 1; int at = copy ? s().songLength() : n; if (copy && at < k) { h.toast("The song is shorter than " + k + " bars"); return; } edit(s -> s.insert(at, k, copy), at); });
+    }
+    private interface Edit { boolean on(SynthSong s); }
+    private void edit(Edit x, int show) { keep(); if (!x.on(s())) { undo.pop(); h.toast("A song can have " + SynthSong.MAX_BARS + " bars at most"); return; } bar = Math.max(0, Math.min(show, s().songBars - 1)); scrolled = Math.max(0, bar * T.dp(CELL) - T.dp(100)); changed(); fill(); }
+    private void barMenu() {
+        final int at = bar; String[] q = {"Play from here", "Insert empty bar", "Copy this bar", "Copy 4 bars", "Delete this bar", "Delete 4 bars", "Clear whole song"};
+        pick("Bar " + (at + 1), q, -1, i -> {
+            if (i == 0) { if (at >= s().songLength()) h.toast("Nothing plays after bar " + s().songLength()); else { e.playSong(at); tick(); head(); } }
+            else if (i == 1) edit(s -> s.insert(at, 1, false), at); else if (i == 2) edit(s -> s.insert(at + 1, 1, true), at + 1);
+            else if (i == 3) { int k = Math.min(4, s().songBars - at); edit(s -> s.insert(at + k, k, true), at + k); }
+            else if (i < 6) edit(s -> { s.remove(at, i == 4 ? 1 : 4); return true; }, at); else edit(s -> { for (byte[] a : s.arr) java.util.Arrays.fill(a, (byte) 0); s.songBars = 16; return true; }, 0);
+        });
+    }
+    private static final int CELL = 44, RULER = 34;
+    private boolean empty(int p) { for (byte[] t : s().vel[p]) for (byte v : t) if (v > 0) return false; return true; }
+    /** One more bar, starting as a copy of the last. */
+    private void addBar() {
+        SynthSong s = s(); int n = s.bars;
+        for (int q = 0; q < SynthSong.PATTERNS; q++) s.copyBar(q, n - 1, n);
+        s.bars = n + 1; page = n; changed();
+    }
+    private void playing(LinearLayout l) {
+        LinearLayout a = row(); a.addView(chip(kitName(), false, this::kits), part(1, 0)); a.addView(chip(brushName(), brushChord != 0, this::chordMenu), part(1, 6));
+        a.addView(chip(rec ? "Recording" : "Record", rec, () -> { rec = !rec; if (rec) { keep(); if (!e.playing() || e.songMode()) { if (h.store().get(COUNT, true)) e.playCounted(); else e.play(); tick(); head(); } } fill(); }), part(1, 6)); l.addView(a);
+        Pads pads = new Pads(); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1.15f); p.topMargin = T.dp(8); l.addView(pads, p);
+        LinearLayout b = row(); for (int i = 0; i < 4; i++) { final int k = i; TextView t = chip(SYNTHS[i], i == synth, () -> { synth = k; octave = 0; fill(); }); t.setPadding(0, 0, 0, 0); b.addView(t, part(1, i == 0 ? 0 : 6)); } LinearLayout.LayoutParams q = wide(10); l.addView(b, q);
+        LinearLayout d = row(); d.addView(icon("minus", "Octave down", () -> { if (octave > -2) octave--; fill(); }), new LinearLayout.LayoutParams(T.dp(48), T.dp(48)));
+        d.addView(chip(SynthPatch.NAMES[s().patch[synth]], false, () -> pick(SYNTHS[synth] + " sound", SynthPatch.NAMES, s().patch[synth], i -> { s().patch[synth] = i; e.patch(synth, null); changed(); fill(); })), part(1.3f, 0));
+        d.addView(chip(lock ? "In key" : "All keys", lock, () -> { lock = !lock; fill(); }), part(.8f, 6));
+        d.addView(chip(keyName(), false, this::keyMenu), part(.9f, 6));
+        d.addView(icon("plus", "Octave up", () -> { if (octave < 2) octave++; fill(); }), new LinearLayout.LayoutParams(T.dp(48), T.dp(48))); l.addView(d, wide(6));
+        Keys k = new Keys(); p = new LinearLayout.LayoutParams(-1, 0, 1); p.topMargin = T.dp(8); l.addView(k, p);
+    }
+    private void mix(LinearLayout l) {
+        Mixer m = new Mixer(); live = m; l.addView(m, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView t = T.heading(c, TRACK[track], 16); t.setPadding(0, T.dp(10), 0, 0); l.addView(t);
+        l.addView(new Slide("Pan", -1, 1, 0, () -> s().pan[track], v -> s().pan[track] = v, v -> Math.abs(v) < .02f ? "Center" : (v < 0 ? "Left " : "Right ") + Math.round(Math.abs(v) * 100)), wide(0));
+        l.addView(new Slide("Reverb", 0, 1, 0, () -> s().send[track], v -> s().send[track] = v, SynthiaSheet::pct), wide(0));
+        l.addView(new Slide("Echo", 0, 1, 0, () -> s().delay[track], v -> s().delay[track] = v, SynthiaSheet::pct), wide(0));
+    }
+    private void master(LinearLayout l) {
+        Say db = v -> (v > 0 ? "+" : "") + Math.round(v * 10) / 10f + " dB";
+        l.addView(T.heading(c, "Tone", 16)); l.addView(new Slide("Low", -12, 12, 0, () -> s().low, v -> s().low = v, db), wide(0)); l.addView(new Slide("Mid", -12, 12, 0, () -> s().mid, v -> s().mid = v, db), wide(0)); l.addView(new Slide("High", -12, 12, 0, () -> s().high, v -> s().high = v, db), wide(0));
+        TextView t = T.heading(c, "Finish", 16); t.setPadding(0, T.dp(12), 0, 0); l.addView(t);
+        l.addView(new Slide("Width", 0, 2, 1, () -> s().width, v -> s().width = v, SynthiaSheet::pct), wide(0));
+        l.addView(new Slide("Swing", 0, .6f, 0, () -> s().swing, v -> s().swing = v, SynthiaSheet::pct), wide(0)); l.addView(new Slide("Level", -12, 0, -1, () -> s().ceiling, v -> s().ceiling = v, db), wide(0));
+        t = T.heading(c, "Your songs", 16); t.setPadding(0, T.dp(12), 0, T.dp(8)); l.addView(t);
+        LinearLayout a = row(); a.addView(chip("Save a copy", false, this::keepSong), part(1, 0)); a.addView(chip("Open", false, this::openSong), part(1, 8)); l.addView(a);
+        LinearLayout b = row(); b.addView(chip("Export WAV", true, () -> export(false)), part(1, 0)); b.addView(chip("Share", false, () -> export(true)), part(1, 8)); l.addView(b, wide(8));
+        TextView n = T.text(c, "Exports the whole song, or the pattern if the Song tab is empty. Files go to Music/Synthia. Double tap a slider to reset it.", 12, T.DIM); n.setPadding(0, T.dp(10), 0, T.dp(8)); l.addView(n);
+    }
+    private static String pct(float v) { return Math.round(v * 100) + "%"; }
+
+    // ---------------------------------------------------------------- piano roll, key and chords
+
+    private boolean roll; private int brushChord, lastLen = 4; // 0 one note, -1 the key's chord, -2 the key's seventh, else a number in CHORDS plus 1
+    private static LinearLayout.LayoutParams tall(int i) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, T.dp(62)); p.topMargin = T.dp(i == 0 ? 0 : 8); return p; }
+    private int chordFor(int midi, int y) { if (brushChord == 0 || y == 0 && tab != 3 && brushChord < 0) return 0; return brushChord > 0 ? brushChord : Harmony.diatonic(midi, s().root, s().scale, brushChord == -2) + 1; }
+    private String brushName() { return brushChord == 0 ? "Single notes" : brushChord == -1 ? "Chords" : brushChord == -2 ? "7th chords" : Harmony.CHORDS[brushChord - 1]; }
+    private String keyName() { return SynthSong.NOTES[s().root] + " " + Harmony.SCALES[s().scale]; }
+    private void chordMenu() {
+        String[] n = new String[Harmony.CHORDS.length + 3]; n[0] = "Single notes"; n[1] = "Chords in key"; n[2] = "7th chords in key"; for (int i = 3; i < n.length; i++) n[i] = Character.toUpperCase(Harmony.CHORDS[i - 3].charAt(0)) + Harmony.CHORDS[i - 3].substring(1);
+        pick("One tap plays", n, brushChord <= 0 ? -brushChord : brushChord + 2, i -> { brushChord = i < 3 ? -i : i - 2; fill(); });
+    }
+    private void keyMenu() {
+        pick("Key", SynthSong.NOTES, s().root, 4, r -> { String[] n = new String[Harmony.SCALES.length]; for (int i = 0; i < n.length; i++) n[i] = SynthSong.NOTES[r] + " " + Harmony.SCALES[i];
+            pick("Scale", n, s().scale, i -> { keep(); int by = r - s().root; if (by != 0) s().transpose(by); s().key(r, i); changed(); fill(); h.toast(by != 0 ? "Moved your notes to " + n[i] : "Scale: " + n[i]); }); });
+    }
+    private void progressions() {
+        final List<String> g = new ArrayList<>(); for (String[] q : Harmony.PROGRESSIONS) if (!g.contains(q[0])) g.add(q[0]);
+        pick("Chord progressions in " + SynthSong.NOTES[s().root], g.toArray(new String[0]), -1, i -> {
+            final List<String[]> l = new ArrayList<>(); for (String[] q : Harmony.PROGRESSIONS) if (q[0].equals(g.get(i))) l.add(q); String[] n = new String[l.size()]; for (int k = 0; k < n.length; k++) n[k] = l.get(k)[1] + "\n" + Harmony.spell(l.get(k)[3], s().root);
+            pick(g.get(i), n, -1, 1, k -> pick(l.get(k)[1], SynthSong.FEELS, -1, f -> progression(l.get(k), f)));
+        });
+    }
+    private void progression(String[] q, int feel) {
+        SynthSong s = s(); List<int[]> ch = Harmony.chords(q[3]); keep();
+        if (ch.size() <= 8) { s.key(s.root, Harmony.scale(q[2])); s.chords(s.current, ch, feel); }
+        else {
+            // twelve bars need three patterns: this one and two empty ones, then laid out in the song
+            int[] at = {s.current, -1, -1}; int n = 1; for (int i = 0; i < 8 && n < 3; i++) if (i != s.current && empty(i)) at[n++] = i;
+            if (n < 3) { undo.pop(); h.toast("A 12-bar blues needs two empty patterns"); return; }
+            s.key(s.root, Harmony.scale(q[2])); s.stretch(s.current); s.copyPattern(at[0], at[1]); s.copyPattern(at[0], at[2]); for (int i = 0; i < 3; i++) s.chords(at[i], ch.subList(i * 4, i * 4 + 4), feel);
+            int from = s.songLength(); if (from + 12 <= SynthSong.MAX_BARS) { s.songBars = Math.max(s.songBars, from + 12); for (int i = 0; i < 3; i++) for (int l = 0; l < SynthSong.LANES; l++) s.fill(l, from + i * 4, 4, at[i] + 1); h.toast("12 bars added to the Song tab"); }
+        }
+        synth = 2; octave = 0; page = 0; changed(); if (!e.playing()) e.play(); tick(); head(); fill();
+    }
+    private void roll(LinearLayout l) {
+        page = Math.min(page, s().bars - 1); LinearLayout a = row(); a.addView(chip("Drum grid", false, () -> { roll = false; fill(); }), part(1.25f, 0)); for (int i = 0; i < 4; i++) { final int k = i; TextView t = chip(SYNTHS[i], i == synth, () -> { synth = k; octave = 0; fill(); }); t.setPadding(0, 0, 0, 0); a.addView(t, part(.8f, 5)); } l.addView(a);
+        LinearLayout b = row(); b.addView(chip(keyName(), false, this::keyMenu), part(1, 0)); b.addView(chip(brushName(), brushChord != 0, this::chordMenu), part(1, 6)); b.addView(chip("Progressions", true, this::progressions), part(1.1f, 6)); l.addView(b, wide(6));
+        Roll r = new Roll(); live = r; LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1); p.topMargin = p.bottomMargin = T.dp(8); l.addView(r, p);
+        LinearLayout d = row(); for (int i = 0; i < 4; i++) { final int k = i; boolean has = i < s().bars; TextView t = chip(has ? "" + (i + 1) : "+", has && i == page, () -> { if (k >= s().bars) { keep(); addBar(); } else page = k; fill(); }); t.setPadding(0, 0, 0, 0); t.setContentDescription(has ? "Bar " + (i + 1) : "Add a bar"); d.addView(t, part(.7f, i == 0 ? 0 : 5)); if (!has) break; }
+        d.addView(chip(lock ? "In key" : "All notes", lock, () -> { lock = !lock; fill(); }), part(1.4f, 5)); d.addView(icon("minus", "Octave down", () -> { if (octave > -2) octave--; fill(); }), new LinearLayout.LayoutParams(T.dp(44), T.dp(48))); d.addView(icon("plus", "Octave up", () -> { if (octave < 2) octave++; fill(); }), new LinearLayout.LayoutParams(T.dp(44), T.dp(48))); l.addView(d);
+    }
+
+    // ---------------------------------------------------------------- effects
+
+    private static final String[] BAND = {"Bell", "Low shelf", "High shelf", "Low cut", "High cut"};
+    private int band = 2; private TextView bandSay; private Slide bandQ;
+    private void effects(LinearLayout l) {
+        band = Math.min(band, Math.max(0, s().eqN - 1)); Curve cv = new Curve(); live = cv; l.addView(cv, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout a = row(); bandSay = T.text(c, "", 13, T.INK); a.addView(bandSay, new LinearLayout.LayoutParams(0, -2, 1));
+        if (s().eqN > 0) { a.addView(chip(BAND[s().eqType[band]], false, () -> pick("Band " + (band + 1), BAND, s().eqType[band], i -> { keep(); s().eqType[band] = i; if (i > 2) s().eqQ[band] = .7f; changed(); fill(); })), new LinearLayout.LayoutParams(-2, T.dp(48))); a.addView(icon("trash", "Remove this band", () -> { keep(); SynthSong s = s(); for (int i = band; i < s.eqN - 1; i++) { s.eqType[i] = s.eqType[i + 1]; s.eqF[i] = s.eqF[i + 1]; s.eqG[i] = s.eqG[i + 1]; s.eqQ[i] = s.eqQ[i + 1]; } s.eqN--; changed(); fill(); }), new LinearLayout.LayoutParams(T.dp(48), T.dp(48))); }
+        l.addView(a, wide(6)); if (s().eqN > 0) { bandQ = new Slide("Focus", .2f, 8, 1, () -> Math.min(8, s().eqQ[band]), v -> s().eqQ[band] = v, v -> "Q " + Math.round(v * 10) / 10f); l.addView(bandQ, wide(0)); }
+        LinearLayout b = row(); b.addView(chip(s().eqN < SynthSong.BANDS ? "+ Add band  " + s().eqN + "/20" : "20 bands, the most", false, this::addBand), part(1.5f, 0)); b.addView(chip("Flatten", false, () -> { keep(); s().flat(); changed(); fill(); }), part(1, 8)); l.addView(b, wide(4));
+        LinearLayout k = row(); k.setPadding(0, T.dp(12), 0, 0); k.addView(new Knob("Compress", () -> s().glue, v -> s().glue = v), knob()); k.addView(new Knob("Saturate", () -> s().drive, v -> s().drive = v), knob()); k.addView(new Knob("Chorus", () -> s().chorus, v -> s().chorus = v), knob()); k.addView(new Knob("Phaser", () -> s().phaser, v -> s().phaser = v), knob()); l.addView(k, new LinearLayout.LayoutParams(-1, T.dp(128))); bandRow();
+    }
+    private LinearLayout.LayoutParams knob() { return new LinearLayout.LayoutParams(0, -1, 1); }
+    private void bandRow() { if (s().eqN == 0) { bandSay.setText("No bands"); return; } float f = s().eqF[band], g = s().eqG[band]; bandSay.setText("Band " + (band + 1) + "   " + (f < 1000 ? Math.round(f) + " Hz" : Math.round(f / 10) / 100f + " kHz") + (s().eqType[band] < 3 ? "   " + (g > 0 ? "+" : "") + Math.round(g * 10) / 10f + " dB" : "")); if (bandQ != null) bandQ.invalidate(); }
+    /** A new band goes into the widest gap. */
+    private void addBand() {
+        SynthSong s = s(); int n = s.eqN; if (n >= SynthSong.BANDS) return; keep(); float[] f = java.util.Arrays.copyOf(s.eqF, n + 2); f[n] = 20; f[n + 1] = 20000; java.util.Arrays.sort(f); float best = 0, at = 1000; for (int i = 1; i < f.length; i++) if (f[i] / f[i - 1] > best) { best = f[i] / f[i - 1]; at = (float) Math.sqrt(f[i] * f[i - 1]); }
+        s.eqType[n] = 0; s.eqF[n] = at; s.eqG[n] = 0; s.eqQ[n] = 1; s.eqN = n + 1; band = n; changed(); fill();
+    }
+
+    // ---------------------------------------------------------------- studio settings
+
+    private void settings() {
+        LinearLayout l = panel("Studio settings"); l.addView(T.text(c, "Tuning: the A above middle C", 14, T.INK)); int[] hz = {432, 440, 444}; LinearLayout a = row();
+        for (int i = 0; i < 3; i++) { final int f = hz[i]; a.addView(chip(f + " Hz", Math.abs(e.tuning() - f) < .05f, () -> { tune(f); settings(); }), part(1, i == 0 ? 0 : 8)); } l.addView(a, wide(8));
+        l.addView(new Slide("Fine", 415, 466, 432, e::tuning, this::tune, v -> Math.round(v * 10) / 10f + " Hz"), wide(2));
+        l.addView(chip(e.metronome() ? "Metronome is on" : "Metronome is off", e.metronome(), () -> { boolean on = !e.metronome(); h.store().put(CLICK, on); e.metronome(on, h.store().get(CLICK_VOL, 50) / 100f); head(); settings(); }), wide(10));
+        l.addView(new Slide("Click", 0, 1, .5f, () -> h.store().get(CLICK_VOL, 50) / 100f, v -> { h.store().put(CLICK_VOL, Math.round(v * 100)); e.metronome(e.metronome(), v); }, SynthiaSheet::pct), wide(2));
+        boolean ci = h.store().get(COUNT, true); l.addView(chip(ci ? "Count-in before recording: 1 bar" : "Count-in before recording: off", ci, () -> { h.store().put(COUNT, !ci); settings(); }), wide(2)); l.addView(chip("Sound delay", false, this::latency), wide(8));
+    }
+    private void tune(float hz) { float v = Math.round(hz * 10) / 10f; h.store().put(TUNING, Math.round(v * 10)); e.tuning(v); }
+
+    // ---------------------------------------------------------------- kits and the sampler
+
+    private UserKits.Kit sampler; private int pad; private boolean loading;
+    private String kitName() { UserKits.Kit k = UserKits.get(c, s().userKit); return k != null ? k.name : SynthKits.KITS[s().kit]; }
+    private void kits() {
+        final List<UserKits.Kit> own = UserKits.list(c); final int o = own.size(); String[] n = new String[o + 1 + SynthKits.KITS.length]; int on = -1; n[0] = "+ Make my own kit"; for (int i = 0; i < o; i++) { n[i + 1] = own.get(i).name; if (own.get(i).id.equals(s().userKit)) on = i + 1; } for (int i = 0; i < SynthKits.KITS.length; i++) n[o + 1 + i] = SynthKits.KITS[i]; if (on < 0) on = o + 1 + s().kit;
+        pick("Drum kit", n, on, i -> { if (i == 0) { UserKits.Kit k = UserKits.create(c, s().kit); s().userKit = k.id; sampler = k; pad = 0; } else if (i <= o) { s().userKit = own.get(i - 1).id; if (tab != 3) sampler = own.get(i - 1); } else { s().userKit = ""; s().kit = i - o - 1; } e.kit(); changed(); fill(); });
+    }
+    private void sampler(LinearLayout l) {
+        final UserKits.Kit k = sampler; LinearLayout a = row(); a.addView(T.heading(c, k.name, 18), new LinearLayout.LayoutParams(0, -2, 1)); a.addView(icon("trash", "Delete this kit", () -> pick("Delete " + k.name + "?", new String[]{"Keep it", "Delete"}, -1, i -> { if (i == 0) return; UserKits.delete(c, k.id); s().userKit = ""; sampler = null; e.kit(); changed(); fill(); })), new LinearLayout.LayoutParams(T.dp(48), T.dp(48))); a.addView(chip("Done", true, () -> { sampler = null; fill(); }), new LinearLayout.LayoutParams(-2, T.dp(48))); l.addView(a);
+        for (int y = 0; y < 2; y++) { LinearLayout r = row(); for (int x = 0; x < 4; x++) { final int i = y * 4 + x; boolean own = !k.sound[i].isEmpty(); TextView t = chip(SynthKits.PADS[i] + "\n" + (own ? k.sound[i] : "built in"), i == pad, () -> { pad = i; e.pad(i, .9f); fill(); }); t.setSingleLine(false); t.setMaxLines(2); t.setTextSize(12); t.setLineSpacing(T.dp(3), 1); t.setPadding(T.dp(6), 0, T.dp(6), 0); if (own && i != pad) t.setTextColor(T.EMBER); LinearLayout.LayoutParams p = part(1, x == 0 ? 0 : 6); p.height = T.dp(64); r.addView(t, p); } LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = T.dp(8); l.addView(r, p); }
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1); p.topMargin = T.dp(10); p.bottomMargin = T.dp(6); l.addView(new Wave(), p); boolean own = !k.sound[pad].isEmpty();
+        if (own) {
+            l.addView(new Slide("Pitch", -12, 12, 0, () -> k.pitch[pad], v -> { k.pitch[pad] = Math.round(v); tuned(false); }, v -> (v > 0 ? "+" : "") + Math.round(v)), wide(0)); l.addView(new Slide("Volume", 0, 1.5f, 1, () -> k.gain[pad], v -> { k.gain[pad] = v; tuned(false); }, SynthiaSheet::pct), wide(0));
+            LinearLayout b = row(); b.addView(chip("Reverse", k.back[pad], () -> { k.back[pad] = !k.back[pad]; tuned(true); fill(); }), part(1, 0)); b.addView(chip("Built-in sound", false, () -> { k.reset(pad); tuned(false); fill(); }), part(1, 8)); l.addView(b, wide(2));
+        }
+        LinearLayout b = row(); b.addView(chip(loading ? "Loading" : own ? "Change sound" : "Add a sound", true, () -> load(false)), part(1, 0)); b.addView(chip("Add several", false, () -> load(true)), part(1, 8)); l.addView(b, wide(8));
+    }
+    private boolean hearIt;
+    private UserKits.Kit edited;
+    private final Runnable retune = this::retune;
+    private void retune() { if (edited == null) return; UserKits.save(c, edited); edited = null; e.kit(); if (hearIt) { hearIt = false; final int i = pad; postDelayed(() -> e.pad(i, .9f), 250); } }
+    /** Saves a little after the last change; keeps hold of the kit, so leaving the sampler at once loses nothing. */
+    private void tuned(boolean hear) { hearIt |= hear; edited = sampler; removeCallbacks(retune); postDelayed(retune, 200); }
+    private void load(final boolean many) {
+        if (loading || !(h.activity() instanceof MainActivity)) return; final UserKits.Kit k = sampler; final int from = pad; final Context a = c.getApplicationContext();
+        ((MainActivity) h.activity()).pickAudio(many, files -> {
+            if (files.isEmpty()) return; loading = true; fill();
+            new Thread(() -> {
+                int ok = 0; String why = ""; for (int i = 0; i < files.size() && from + i < 8; i++) try { UserKits.put(a, k, from + i, files.get(i)); ok++; } catch (IOException | RuntimeException x) { why = x instanceof IOException && x.getMessage() != null ? x.getMessage() : "That file can't be read"; }
+                final int n = ok; final String say = why; h.activity().runOnUiThread(() -> { loading = false; e.kit(); changed(); if (sampler == k) fill(); h.toast(!say.isEmpty() ? n > 0 ? n + " added. One didn't work: " + say : say : n == 1 ? "Sound added" : n + " sounds added"); });
+            }, "synthia-load").start();
+        });
+    }
+
+    // ---------------------------------------------------------------- songs and export
+
+    private void keepSong() {
+        JSONObject all = h.store().object(SONGS); String base = s().style.isEmpty() ? "My beat" : s().style + " in " + s().key, n = base; for (int i = 2; all.has(n); i++) n = base + " " + i;
+        try { all.put(n, s().toJson()); } catch (JSONException x) { return; } h.store().put(SONGS, all); h.toast("Saved as " + n);
+    }
+    private void openSong() {
+        JSONObject all = h.store().object(SONGS); List<String> n = new ArrayList<>(); for (Iterator<String> i = all.keys(); i.hasNext(); ) n.add(i.next());
+        if (n.isEmpty()) { h.toast("No saved songs yet"); return; }
+        pick("Open a song", n.toArray(new String[0]), -1, i -> { JSONObject o = all.optJSONObject(n.get(i)); if (o == null) return; keep(); e.song(SynthSong.from(o)); changed(); head(); fill(); });
+    }
+    private void export(final boolean share) {
+        if (busy) { h.toast("Still exporting"); return; }
+        if (!Shared.ready(h.activity())) return;
+        busy = true; h.toast("Exporting"); final Context app = c.getApplicationContext();
+        final String name = (s().style.isEmpty() ? "Synthia" : "Synthia " + s().style) + " " + new java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(new java.util.Date()) + ".wav";
+        new Thread(() -> {
+            Uri u = null; boolean ok = false;
+            try { u = Shared.music(app, "Synthia", name, "audio/x-wav", o -> e.export(o, true, null)); ok = true; } catch (IOException | RuntimeException x) { u = null; }
+            final boolean done = ok; final Uri at = u;
+            h.activity().runOnUiThread(() -> { busy = false; h.toast(done ? "Saved in Music/Synthia" : "The export failed. Is the storage full?"); if (done && share && at != null) h.start(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("audio/x-wav").putExtra(Intent.EXTRA_STREAM, at).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share your beat")); });
+        }, "synthia-export").start();
+    }
+
+    // ---------------------------------------------------------------- panels from below
+
+    private LinearLayout panel(String title) {
+        shut(); FrameLayout f = new FrameLayout(c); f.setBackgroundColor(T.alpha(T.VOID, .72f)); f.setOnClickListener(v -> shut()); f.setContentDescription("Close");
+        LinearLayout l = column(); l.setClickable(true); l.setBackground(T.plate(26)); l.setPadding(T.dp(18), T.dp(18), T.dp(18), T.dp(18)); TextView t = T.heading(c, title, 18); t.setPadding(0, 0, 0, T.dp(10)); l.addView(t);
+        LayoutParams p = new LayoutParams(-1, -2, Gravity.BOTTOM); p.setMargins(T.dp(10), h.insetTop() + T.dp(40), T.dp(10), h.insetBottom() + T.dp(10)); f.addView(l, p);
+        addView(f, new LayoutParams(-1, -1)); panel = f; f.setAlpha(0); f.animate().alpha(1).setDuration(180).setInterpolator(T.OUT).start(); l.setTranslationY(T.dp(60)); l.animate().translationY(0).setDuration(260).setInterpolator(T.OUT).start(); return l;
+    }
+    private void shut() { if (panel != null) { removeView(panel); panel = null; lagNow = null; } }
+    private void pick(String title, String[] n, int on, Pick done) { pick(title, n, on, 2, done); }
+    private void pick(String title, String[] n, int on, int cols, Pick done) {
+        LinearLayout l = panel(title), g = column(); LinearLayout r = null;
+        for (int i = 0; i < n.length; i++) { final int k = i; if (i % cols == 0) { r = row(); g.addView(r, cols == 1 ? tall(i) : wide(i == 0 ? 0 : 8)); } TextView t = chip(n[i], i == on, () -> { shut(); done.at(k); }); if (cols > 2) t.setPadding(0, 0, 0, 0); if (cols == 1) { t.setSingleLine(false); t.setMaxLines(2); t.setLineSpacing(T.dp(4), 1); t.setGravity(Gravity.CENTER_VERTICAL); } LinearLayout.LayoutParams q = part(1, i % cols == 0 ? 0 : 8); if (cols == 1) q.height = -1; r.addView(t, q); }
+        for (int i = n.length; i % cols != 0; i++) r.addView(new View(c), part(1, 8));
+        ScrollView sc = new ScrollView(c) { @Override protected void onMeasure(int w, int hh) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(T.dp(440), MeasureSpec.AT_MOST)); } }; sc.setVerticalScrollBarEnabled(false); sc.addView(g); l.addView(sc);
+    }
+    private String now() { float ms = e.latencyMs(); return (ms < 0 ? "Play something to measure the delay" : Math.round(ms) + " ms from touch to sound card") + "\n" + e.dropouts() + (e.dropouts() == 1 ? " dropout" : " dropouts") + " so far"; }
+    private void latency() {
+        LinearLayout l = panel("Sound delay"); lagNow = T.text(c, now(), 14, T.EMBER); lagNow.setLineSpacing(T.dp(3), 1); l.addView(lagNow); tick();
+        l.addView(new Slide("Buffer", 1, 8, 2, () -> (float) e.buffers(), v -> { e.buffers(Math.round(v)); h.store().put(BUFFERS, e.buffers()); }, v -> Math.round(v) + " of 8"), wide(8));
+        TextView t = T.text(c, "Lower reacts faster. Higher stops crackles. Bluetooth headphones add a long delay that no app can remove: the phone's speaker or a wire is best for playing live.", 13, T.DIM); t.setLineSpacing(T.dp(3), 1); t.setPadding(0, T.dp(6), 0, T.dp(12)); l.addView(t);
+        boolean a = h.store().get(AUTO, true); l.addView(chip(a ? "Auto: raises itself when it crackles" : "Auto is off", a, () -> { h.store().put(AUTO, !a); seenDrops = e.dropouts(); latency(); }), wide(0));
+    }
+    boolean back() { if (panel != null) { shut(); return true; } if (sampler != null) { sampler = null; fill(); return true; } if (tab == 0 && roll) { roll = false; fill(); return true; } return false; }
+
+    @Override public void onShow() { shown = true; seenDrops = e.dropouts(); e.start(); head(); if (e.playing()) tick(); }
+    @Override public void onHide() { shown = false; rec = false; removeCallbacks(saver); save(); removeCallbacks(retune); hearIt = false; retune(); shut(); e.stop(); setKeepScreenOn(false); Choreographer.getInstance().removeFrameCallback(frame); ticking = false; }
+    @Override public void onApps() {}
+
+    // ---------------------------------------------------------------- recording
+
+    private void write(final int t, final int midi, final float v) { write(t, midi, v, 0); }
+    private void write(final int t, final int midi, final float v, final int ch) {
+        if (!rec || !e.playing() || e.songMode()) return;
+        final SynthSong s = s(); final int at = e.step(), n = s.bars * 16, p = e.pattern(); if (at < 0) return;
+        final boolean next = e.phase() > .5f; final int st = (at + (next ? 1 : 0)) % n;
+        // a step still to come is written once it has passed, or it would sound twice
+        postDelayed(() -> { if (t >= 8) { s.note[p][t][st] = (byte) midi; s.chord[p][t - 8][st] = (byte) ch; } s.ratchet[p][t][st] = 1; s.vel[p][t][st] = (byte) Math.max(1, Math.min(127, Math.round(v * 127))); changed(); }, next ? Math.round(15000 / s.bpm) : 0);
+    }
+
+    // ---------------------------------------------------------------- drawn views
+
+    private abstract class Drawn extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tx = new Paint(Paint.ANTI_ALIAS_FLAG); final RectF r = new RectF();
+        Drawn() { super(c); tx.setTypeface(T.body()); tx.setTextSize(T.dp(12)); }
+        void box(Canvas k, float l, float t, float rr, float b, float rad, int color) { r.set(l, t, rr, b); p.setColor(color); k.drawRoundRect(r, rad, rad, p); }
+        void label(Canvas k, String s, float x, float cy, int color) { tx.setColor(color); k.drawText(s, x, cy - (tx.ascent() + tx.descent()) / 2, tx); }
+    }
+    /** 12 tracks by 16 steps. Tap turns a step on or off, dragging up or down sets how hard, holding makes a roll; a name mutes. */
+    private final class Grid extends Drawn {
+        int dt = -1, ds; float y0; int v0; boolean moved, held; final int slop = ViewConfiguration.get(c).getScaledTouchSlop();
+        final Runnable hold = () -> { if (dt < 0 || moved) return; held = true; SynthSong s = s(); int p = s.current; keep(); if (s.vel[p][dt][ds] <= 0) s.vel[p][dt][ds] = 96; s.ratchet[p][dt][ds] = (byte) (s.ratchet[p][dt][ds] % 4 + 1); performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); changed(); invalidate(); };
+        Grid() { setContentDescription("Beat grid, 12 sounds by 16 steps"); }
+        float left() { return T.dp(54); } float rh() { return getHeight() / 12f; } float cw() { return (getWidth() - left()) / 16f; }
+        @Override protected void onDraw(Canvas k) {
+            SynthSong s = s(); int p = s.current, now = e.playing() && e.pattern() == p ? e.step() - page * 16 : -1; float x0 = left(), rh = rh(), cw = cw(), g = T.dp(1.5f), rad = T.dp(5);
+            for (int t = 0; t < 12; t++) {
+                float y = t * rh; boolean off = s.mute[t]; label(k, TRACK[t], 0, y + rh / 2, off ? T.alpha(T.DIM, .45f) : T.INK);
+                for (int i = 0; i < 16; i++) {
+                    int st = page * 16 + i, v = s.vel[p][t][st]; float x = x0 + i * cw, a = x + g, b = x + cw - g, top = y + g, bot = y + rh - g;
+                    box(k, a, top, b, bot, rad, i / 4 % 2 == 0 ? T.RAISED : T.CARD);
+                    if (v > 0) {
+                        float f = .35f + .65f * v / 127f; int col = i == now ? T.INK : off ? T.alpha(T.CRIMSON, .3f) : t < 8 ? T.CRIMSON : T.EMBER; int n = s.ratchet[p][t][st]; float hh = (bot - top) * f, w = (b - a - (n - 1) * g) / n;
+                        for (int q = 0; q < n; q++) box(k, a + q * (w + g), bot - hh, a + q * (w + g) + w, bot, Math.min(rad, w / 2), col);
+                    } else if (i == now) box(k, a, top, b, bot, rad, T.alpha(T.INK, .14f));
+                }
+            }
+        }
+        @Override public boolean onTouchEvent(MotionEvent m) {
+            SynthSong s = s(); int p = s.current;
+            switch (m.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dt = Math.max(0, Math.min(11, (int) (m.getY() / rh()))); y0 = m.getY(); moved = held = false;
+                    if (m.getX() < left()) { s.mute[dt] = !s.mute[dt]; T.tick(this); changed(); dt = -1; invalidate(); return true; }
+                    ds = page * 16 + Math.max(0, Math.min(15, (int) ((m.getX() - left()) / cw()))); v0 = s.vel[p][dt][ds]; postDelayed(hold, 380); return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (dt < 0 || held) return true; float d = y0 - m.getY(); if (!moved && Math.abs(d) > slop) { moved = true; removeCallbacks(hold); keep(); if (v0 <= 0) v0 = 96; }
+                    if (moved) { s.vel[p][dt][ds] = (byte) Math.max(8, Math.min(127, v0 + Math.round(d * 100 / T.dp(120)))); invalidate(); } return true;
+                case MotionEvent.ACTION_UP:
+                    removeCallbacks(hold); if (dt >= 0 && !held) { if (!moved) { boolean on = v0 <= 0; s.vel[p][dt][ds] = (byte) (on ? 100 : 0); if (on) s.ratchet[p][dt][ds] = 1; T.tick(this); if (on && !e.playing()) { if (dt < 8) e.pad(dt, .8f); else { final int y = dt - 8, n = s.note[p][dt][ds]; e.noteOn(y, n, .8f); postDelayed(() -> e.noteOff(y, n), 220); } } } changed(); } dt = -1; invalidate(); return true;
+                case MotionEvent.ACTION_CANCEL: removeCallbacks(hold); dt = -1; return true;
+                default: return true;
+            }
+        }
+    }
+    private final class Lanes extends Drawn {
+        @Override protected void onDraw(Canvas k) { float rh = (getHeight() - T.dp(RULER)) / 5f; for (int i = 0; i < 5; i++) label(k, LANE[i], 0, T.dp(RULER) + (i + .5f) * rh, T.INK); }
+    }
+    /** Bars across, lanes down. The same pattern side by side is drawn as one clip, marked where it starts over. */
+    private final class Timeline extends Drawn {
+        final HorizontalScrollView sc; final float cw = T.dp(CELL), top = T.dp(RULER);
+        final android.view.GestureDetector taps = new android.view.GestureDetector(c, new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent m) { return true; }
+            @Override public boolean onSingleTapUp(MotionEvent m) { tap(m.getX(), m.getY()); return true; }
+            @Override public void onLongPress(MotionEvent m) {
+                int b = (int) (m.getX() / cw), l = lane(m.getY()); if (l < 0 || b >= s().songBars || s().arr[l][b] == 0) return;
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); s().current = s().arr[l][b] - 1; page = s().barOf(l, b); tab = 0; changed(); post(SynthiaSheet.this::fill);
+            }
+        });
+        Timeline(HorizontalScrollView sc) { this.sc = sc; tx.setTextAlign(Paint.Align.LEFT); setContentDescription("Song timeline, " + s().songBars + " bars by 5 rows"); }
+        @Override protected void onMeasure(int w, int hh) { setMeasuredDimension(Math.max(getSuggestedMinimumWidth(), (int) (s().songBars * cw)), MeasureSpec.getSize(hh)); }
+        int lane(float y) { return y < top ? -1 : Math.max(0, Math.min(4, (int) ((y - top) * 5 / (getHeight() - top)))); }
+        void tap(float x, float y) {
+            SynthSong s = s(); int b = (int) (x / cw), l = lane(y); if (b < 0 || b >= s.songBars) return; T.tick(this);
+            if (l < 0) { bar = b; if (e.playing() && e.songMode() && b < s.songLength()) e.playSong(b); fill(); return; }
+            keep(); int was = s.arr[l][b]; boolean first = s.songLength() == 0;
+            if (was == brush + 1) { int n = 0; while (n < span && b + n < s.songBars && s.arr[l][b + n] == was) n++; s.fill(l, b, n, 0); } else s.fill(l, b, span, brush + 1);
+            changed(); if (first || s.songLength() == 0) fill(); else invalidate();
+        }
+        @Override public boolean onTouchEvent(MotionEvent m) { return taps.onTouchEvent(m); }
+        void follow() { int st = e.songStep(); if (!e.playing() || st < 0) return; float x = st / 16f * cw; int v = sc.getScrollX(), w = sc.getWidth(); if (w > 0 && (x < v || x > v + w - cw)) sc.scrollTo((int) Math.max(0, x - cw), 0); }
+        @Override protected void onDraw(Canvas k) {
+            SynthSong s = s(); int n = s.songBars, end = s.songLength(), a = Math.max(0, (int) (sc.getScrollX() / cw)), z = Math.min(n, (int) ((sc.getScrollX() + sc.getWidth()) / cw) + 1); float rh = (getHeight() - top) / 5f, g = T.dp(1.5f), rad = T.dp(9);
+            for (int b = a; b < z; b++) { float x = b * cw; if (b == bar) box(k, x + g, T.dp(3), x + cw - g, top - T.dp(5), T.dp(12), T.BLOOD); label(k, "" + (b + 1), x + T.dp(8), top / 2 - T.dp(1), b == bar ? T.INK : b % 4 == 0 && b < end ? T.EMBER : T.DIM); }
+            for (int l = 0; l < 5; l++) {
+                float y = top + l * rh + g, y2 = top + (l + 1) * rh - g;
+                for (int b = a; b < z; b++) if (s.arr[l][b] == 0) box(k, b * cw + g, y, (b + 1) * cw - g, y2, rad, b / 4 % 2 == 0 ? T.RAISED : T.CARD);
+                for (int b = a; b < z; ) {
+                    int c0 = s.arr[l][b]; if (c0 == 0) { b++; continue; }
+                    int f = b; while (f > 0 && s.arr[l][f - 1] == c0) f--; int t = b; while (t < n && s.arr[l][t] == c0) t++;
+                    boolean on = c0 == brush + 1; box(k, f * cw + g, y, t * cw - g, y2, rad, on ? T.CRIMSON : T.BLOOD);
+                    for (int q = f; q < t; q += s.bars) { if (q > f) box(k, q * cw - g / 2, y + T.dp(6), q * cw + g / 2, y2 - T.dp(6), 0, T.alpha(T.INK, .35f)); label(k, "" + (char) ('A' + c0 - 1), q * cw + T.dp(10), y + T.dp(14), T.INK); }
+                    notes(k, s, l, c0 - 1, Math.max(a, f), Math.min(z, t), f, y + T.dp(25), y2 - T.dp(6)); b = t;
+                }
+            }
+            int st = e.playing() && e.songMode() ? e.songStep() : -1; if (st >= 0) { float x = (st + e.phase()) / 16f * cw; box(k, x - T.dp(1), T.dp(3), x + T.dp(1), getHeight(), 0, T.INK); }
+        }
+        /** A little of what the clip plays. */
+        void notes(Canvas k, SynthSong s, int l, int p0, int from, int to, int first, float y, float y2) {
+            if (y2 - y < T.dp(8)) return; float q = cw / 16; int col = T.alpha(T.INK, .55f); p.setColor(col);
+            for (int b = from; b < to; b++) for (int i = 0; i < 16; i++) {
+                int st = (b - first) % s.bars * 16 + i; float x = b * cw + i * q;
+                if (l == 0) { for (int t = 0; t < 8; t++) if (s.vel[p0][t][st] > 0) { float yy = y + (y2 - y) * t / 8; k.drawRect(x, yy, x + q * .8f, yy + (y2 - y) / 11, p); } }
+                else if (s.vel[p0][7 + l][st] > 0) { float yy = y2 - (y2 - y) * Math.max(0, Math.min(1, (s.note[p0][7 + l][st] - 24) / 72f)); k.drawRect(x, yy - T.dp(1.5f), Math.min(to * cw, x + q * Math.min(16, s.len[p0][7 + l][st])) - 1, yy + T.dp(1.5f), p); }
+            }
+        }
+    }
+    /** Notes over time for one synth. Tap adds, tap again removes, drag a note sideways for its length or up and down for its pitch. */
+    private final class Roll extends Drawn {
+        final int rows = lock ? 15 : 25, y = synth, t = 8 + y, base = OCT[y] + octave * 12; final int[] notes = new int[rows + 1]; final float left = T.dp(40);
+        int hit = -1; boolean fresh, moved, wide; float x0, y0; final int slop = ViewConfiguration.get(c).getScaledTouchSlop();
+        Roll() {
+            setContentDescription("Piano roll for " + SYNTHS[y]); int[] sc = Harmony.STEPS[lock ? s().scale : 23]; int r = lock ? s().root : 0;
+            for (int i = 0; i <= rows; i++) notes[i] = Math.min(120, base + r + i / sc.length * 12 + sc[i % sc.length]);
+        }
+        float rh() { return getHeight() / (float) rows; } float cw() { return (getWidth() - left) / 16f; }
+        /** Where a pitch stands, in rows from the bottom; between rows when it isn't in the scale. */
+        float place(int n) { if (n < notes[0] || n > notes[rows - 1]) return -1; for (int i = 0; i < rows; i++) if (n < notes[i + 1]) return i + (n - notes[i]) / (float) (notes[i + 1] - notes[i]); return -1; }
+        int row(float yy) { return Math.max(0, Math.min(rows - 1, rows - 1 - (int) (yy / rh()))); }
+        int step(float x) { return page * 16 + Math.max(0, Math.min(15, (int) ((x - left) / cw()))); }
+        int find(int st, int r) {
+            SynthSong s = s(); int pt = s.current;
+            for (int a = st; a >= 0; a--) { if (s.vel[pt][t][a] <= 0 || a + s.len[pt][t][a] <= st) continue; int ch = s.chord[pt][y][a]; for (int iv : ch == 0 ? new int[]{0} : Harmony.TONES[ch - 1]) { float q = place(s.note[pt][t][a] + iv); if (q >= 0 && Math.round(q) == r) return a; } }
+            return -1;
+        }
+        @Override protected void onDraw(Canvas k) {
+            SynthSong s = s(); int pt = s.current; float rh = rh(), cw = cw(), g = T.dp(.75f); tx.setTextSize(Math.min(T.dp(12), rh * .7f));
+            for (int i = 0; i < rows; i++) {
+                float a = (rows - 1 - i) * rh; int n = notes[i]; boolean tonic = Math.floorMod(n - s.root, 12) == 0, in = Harmony.in(n, s.root, s.scale);
+                box(k, 0, a + g, left - T.dp(3), a + rh - g, T.dp(5), tonic ? T.BLOOD : in ? T.RAISED : T.CARD); label(k, SynthSong.NOTES[n % 12] + (tonic ? n / 12 - 1 : ""), T.dp(6), a + rh / 2, in ? T.INK : T.DIM);
+                p.setColor(tonic ? T.alpha(T.BLOOD, .45f) : in ? T.CARD : T.VOID); k.drawRect(left, a + g, getWidth(), a + rh - g, p);
+            }
+            for (int i = 0; i <= 16; i++) { p.setColor(i % 4 == 0 ? T.alpha(T.INK, .2f) : T.LINE); float x = left + i * cw; k.drawRect(x - g, 0, x + g, getHeight(), p); }
+            int from = page * 16;
+            for (int a = Math.max(0, from - 63); a < from + 16; a++) {
+                if (s.vel[pt][t][a] <= 0 || a + s.len[pt][t][a] <= from) continue; int ch = s.chord[pt][y][a]; float x = left + Math.max(0, a - from) * cw, z = left + Math.min(16, a - from + s.len[pt][t][a]) * cw; int low = -1;
+                for (int iv : ch == 0 ? new int[]{0} : Harmony.TONES[ch - 1]) { float q = place(s.note[pt][t][a] + iv); if (q < 0) continue; float top = (rows - 1 - q) * rh; box(k, x + g, top + g, z - g, top + rh - g, T.dp(5), iv == 0 ? T.CRIMSON : T.EMBER); if (low < 0) { low = 1; if (ch > 0 && z - x > T.dp(24)) label(k, Harmony.name(s.note[pt][t][a], ch - 1), x + T.dp(5), top + rh / 2, T.INK); } }
+            }
+            int now = e.playing() && (e.pattern() == pt || e.songMode()) ? e.step() - from : -1; if (now >= 0 && now < 16) { float x = left + (now + e.phase()) * cw; box(k, x - T.dp(1), 0, x + T.dp(1), getHeight(), 0, T.INK); }
+        }
+        void hear(int a) { if (e.playing()) return; SynthSong s = s(); final int n = s.note[s.current][t][a], ch = s.chord[s.current][y][a]; e.chordOn(y, n, ch, .8f); postDelayed(() -> e.chordOff(y, n, ch), 260); }
+        @Override public boolean onTouchEvent(MotionEvent m) {
+            SynthSong s = s(); int pt = s.current, st = step(m.getX()), r = row(m.getY());
+            switch (m.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    hit = -1; if (m.getX() < left) { int n = notes[r], ch = chordFor(n, y); e.chordOn(y, n, ch, .8f); postDelayed(() -> e.chordOff(y, n, ch), 300); return true; }
+                    x0 = m.getX(); y0 = m.getY(); moved = false; keep(); hit = find(st, r); fresh = hit < 0;
+                    if (fresh) { hit = st; s.note[pt][t][st] = (byte) notes[r]; s.chord[pt][y][st] = (byte) chordFor(notes[r], y); s.len[pt][t][st] = (byte) Math.min(lastLen, s.bars * 16 - st); s.ratchet[pt][t][st] = 1; s.vel[pt][t][st] = 100; T.tick(this); hear(st); }
+                    invalidate(); return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (hit < 0) return true; float dx = Math.abs(m.getX() - x0), dy = Math.abs(m.getY() - y0); if (!moved && Math.max(dx, dy) > slop) { moved = true; wide = dx >= dy; }
+                    if (moved && wide) { lastLen = Math.max(1, Math.min(64, st - hit + 1)); s.len[pt][t][hit] = (byte) lastLen; }
+                    else if (moved && s.note[pt][t][hit] != notes[r]) { s.note[pt][t][hit] = (byte) notes[r]; if (s.chord[pt][y][hit] > 0 && brushChord != 0) s.chord[pt][y][hit] = (byte) chordFor(notes[r], y); hear(hit); }
+                    invalidate(); return true;
+                case MotionEvent.ACTION_UP: if (hit >= 0) { if (!fresh && !moved) { s.vel[pt][t][hit] = 0; s.chord[pt][y][hit] = 0; T.tick(this); } changed(); } hit = -1; invalidate(); return true;
+                case MotionEvent.ACTION_CANCEL: hit = -1; return true;
+                default: return true;
+            }
+        }
+    }
+    /** The EQ: what is heard behind, the curve in front, one point a band. */
+    private final class Curve extends Drawn {
+        final float[] re = new float[SynthCore.TAP], im = new float[SynthCore.TAP], bars = new float[96], win = new float[SynthCore.TAP]; final android.graphics.Path line = new android.graphics.Path(), area = new android.graphics.Path(); final double[][] co = new double[SynthSong.BANDS][5]; int drag = -1; android.graphics.LinearGradient glow;
+        Curve() { setContentDescription("Equalizer curve. Drag a point sideways for frequency, up or down for level"); for (int i = 0; i < win.length; i++) win[i] = .5f - .5f * (float) Math.cos(2 * Math.PI * i / win.length); }
+        @Override protected void onSizeChanged(int w, int hh, int a, int b) { glow = new android.graphics.LinearGradient(0, 0, 0, hh, new int[]{T.alpha(T.CRIMSON, .55f), T.alpha(T.CRIMSON, .12f), T.alpha(T.CRIMSON, .4f)}, null, android.graphics.Shader.TileMode.CLAMP); }
+        float x(float f) { return getWidth() * (float) (Math.log(f / 20) / Math.log(1000)); } float f(float x) { return 20 * (float) Math.pow(1000, Math.max(0, Math.min(1, x / getWidth()))); }
+        float yy(float d) { return getHeight() * (.5f - d / 42); }
+        float py(int i) { return yy(s().eqType[i] < 3 ? s().eqG[i] : 0); }
+        void spectrum() {
+            int n = re.length, at = e.tapAt(); float[] t = e.tap(); for (int i = 0; i < n; i++) { re[i] = t[at + i & n - 1] * win[i]; im[i] = 0; }
+            for (int i = 1, j = 0; i < n; i++) { int b = n >> 1; for (; (j & b) != 0; b >>= 1) j ^= b; j ^= b; if (i < j) { float q = re[i]; re[i] = re[j]; re[j] = q; } }
+            for (int len = 2; len <= n; len <<= 1) { double an = -2 * Math.PI / len; float wr = (float) Math.cos(an), wi = (float) Math.sin(an); for (int i = 0; i < n; i += len) { float cr = 1, ci = 0; for (int j = 0; j < len / 2; j++) { int a = i + j, b = a + len / 2; float xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr; re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; float q = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = q; } } }
+            for (int b = 0; b < bars.length; b++) { int lo = Math.max(1, (int) (20 * Math.pow(1000, b / (double) bars.length) * n / SynthCore.SR)), hi = Math.max(lo + 1, (int) (20 * Math.pow(1000, (b + 1) / (double) bars.length) * n / SynthCore.SR)); float pk = 0; for (int i = lo; i < hi && i < n / 2; i++) pk = Math.max(pk, re[i] * re[i] + im[i] * im[i]); float d = 10 * (float) Math.log10(pk * 16 / ((float) n * n) + 1e-9f) + 4.5f * (float) (Math.log(lo * 23.4 / 1000) / Math.log(2)) * .6f, v = Math.max(0, Math.min(1, (d + 66) / 66)); bars[b] = Math.max(v, bars[b] * .9f); }
+        }
+        @Override protected void onDraw(Canvas k) {
+            SynthSong s = s(); int w = getWidth(), hh = getHeight(), n = s.eqN; box(k, 0, 0, w, hh, T.dp(22), T.CARD);
+            if (e.playing()) spectrum(); else for (int i = 0; i < bars.length; i++) bars[i] *= .85f;
+            float bw = w / (float) bars.length; for (int i = 0; i < bars.length; i++) if (bars[i] > .01f) box(k, i * bw + 1, hh - hh * .9f * bars[i], (i + 1) * bw - 1, hh, bw / 3, T.alpha(T.BLOOD, .75f));
+            tx.setTextSize(T.dp(11)); for (int q : new int[]{100, 1000, 10000}) { float x = x(q); p.setColor(T.LINE); k.drawRect(x, 0, x + 1, hh, p); label(k, q < 1000 ? "100" : q / 1000 + "k", x + T.dp(4), hh - T.dp(10), T.DIM); }
+            for (int d = -12; d <= 12; d += 12) { p.setColor(d == 0 ? T.alpha(T.INK, .25f) : T.LINE); k.drawRect(0, yy(d), w, yy(d) + 1, p); label(k, (d > 0 ? "+" : "") + d, T.dp(8), yy(d) - T.dp(8), T.DIM); }
+            for (int i = 0; i < n; i++) SynthCore.band(s.eqType[i], s.eqF[i], s.eqG[i], s.eqQ[i], co[i]);
+            line.rewind(); area.rewind(); area.moveTo(0, yy(0)); for (int x = 0; ; x += T.dp(3)) { if (x > w) x = w; float f = f(x); double d = 0; for (int i = 0; i < n; i++) d += SynthCore.gainAt(co[i], f); float q = Math.max(-T.dp(4), Math.min(hh + T.dp(4), yy((float) d))); if (x == 0) line.moveTo(x, q); else line.lineTo(x, q); area.lineTo(x, q); if (x == w) break; }
+            area.lineTo(w, yy(0)); area.close(); p.setColor(T.INK); p.setShader(glow); k.drawPath(area, p); p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeJoin(Paint.Join.ROUND); p.setStrokeWidth(T.dp(5)); p.setColor(T.alpha(T.CRIMSON, .3f)); k.drawPath(line, p); p.setStrokeWidth(T.dp(2)); p.setColor(T.EMBER); k.drawPath(line, p); p.setStyle(Paint.Style.FILL);
+            for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n; i++) { if (i == band != (pass == 1)) continue; float x = x(s.eqF[i]), q = py(i); if (i == band) { p.setColor(T.alpha(T.CRIMSON, .35f)); k.drawCircle(x, q, T.dp(19), p); } p.setColor(i == band ? T.CRIMSON : T.RAISED); k.drawCircle(x, q, T.dp(12), p); tx.setTextAlign(Paint.Align.CENTER); label(k, "" + (i + 1), x, q, T.INK); tx.setTextAlign(Paint.Align.LEFT); }
+        }
+        @Override public boolean onTouchEvent(MotionEvent m) {
+            SynthSong s = s(); int a = m.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) { drag = -1; float best = T.dp(40); for (int i = 0; i < s.eqN; i++) { float d = (float) Math.hypot(m.getX() - x(s.eqF[i]), m.getY() - py(i)); if (d < best) { best = d; drag = i; } } if (drag >= 0) { keep(); band = drag; T.tick(this); bandRow(); } }
+            else if (a == MotionEvent.ACTION_MOVE && drag >= 0 && drag < s.eqN) { s.eqF[drag] = f(m.getX()); if (s.eqType[drag] < 3) { float g = Math.max(-18, Math.min(18, (.5f - m.getY() / getHeight()) * 42)); s.eqG[drag] = Math.abs(g) < .4f ? 0 : g; } bandRow(); }
+            else if (a == MotionEvent.ACTION_UP) { if (drag >= 0) changed(); drag = -1; }
+            invalidate(); return true;
+        }
+    }
+    /** One big knob: drag up or right for more, double tap for none. */
+    private final class Knob extends Drawn {
+        final String n; final Read g; final Put w; float y0, x0, v0; long last; boolean on;
+        Knob(String n, Read g, Put w) { this.n = n; this.g = g; this.w = w; tx.setTextAlign(Paint.Align.CENTER); says(); }
+        void says() { setContentDescription(n + " " + pct(g.get())); }
+        @Override protected void onDraw(Canvas k) {
+            float cx = getWidth() / 2f, rad = Math.min(getWidth() / 2f - T.dp(6), (getHeight() - T.dp(38)) / 2f), cy = rad + T.dp(4), v = g.get(); double an = Math.toRadians(135 + 270 * v);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeWidth(T.dp(5)); r.set(cx - rad, cy - rad, cx + rad, cy + rad); p.setColor(T.LINE); k.drawArc(r, 135, 270, false, p); if (v > .004f) { p.setColor(T.EMBER); k.drawArc(r, 135, 270 * v, false, p); } p.setStyle(Paint.Style.FILL);
+            float in = rad - T.dp(9); p.setShader(new android.graphics.LinearGradient(0, cy - in, 0, cy + in, T.theme.hot, null, android.graphics.Shader.TileMode.CLAMP)); p.setAlpha(255); k.drawCircle(cx, cy, in, p); p.setShader(null); p.setStrokeWidth(T.dp(3)); p.setColor(T.INK); k.drawLine(cx + (float) Math.cos(an) * in * .45f, cy + (float) Math.sin(an) * in * .45f, cx + (float) Math.cos(an) * in * .82f, cy + (float) Math.sin(an) * in * .82f, p);
+            tx.setTextSize(T.dp(12)); label(k, n, cx, cy + rad + T.dp(10), T.INK); label(k, v < .005f ? "Off" : pct(v), cx, cy + rad + T.dp(25), T.DIM);
+        }
+        @Override public boolean onTouchEvent(MotionEvent m) {
+            int a = m.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) { y0 = m.getY(); x0 = m.getX(); v0 = g.get(); on = false; keep(); }
+            else if (a == MotionEvent.ACTION_MOVE) { float d = y0 - m.getY() + (m.getX() - x0); if (Math.abs(d) > T.dp(4)) on = true; if (on) { w.set(Math.max(0, Math.min(1, v0 + d / T.dp(170)))); invalidate(); } }
+            else if (a == MotionEvent.ACTION_UP) { if (!on) { if (m.getEventTime() - last < 320) { w.set(0); invalidate(); T.tick(this); } last = m.getEventTime(); } says(); changed(); }
+            return true;
+        }
+    }
+    /** A pad's sound with the part that plays lit; drag either end. */
+    private final class Wave extends Drawn {
+        float[] top = new float[0]; int side;
+        Wave() { setContentDescription("Sound wave. Drag the ends to trim"); final UserKits.Kit k = sampler; final int i = pad; final Context a = c.getApplicationContext(); new Thread(() -> { float[] x = UserKits.raw(a, k.id, i); if (x == null) return; float[] t = new float[160]; for (int b = 0; b < t.length; b++) for (int q = (int) ((long) b * x.length / t.length); q < (long) (b + 1) * x.length / t.length; q++) t[b] = Math.max(t[b], Math.abs(x[q])); post(() -> { top = t; invalidate(); }); }, "synthia-wave").start(); }
+        @Override protected void onDraw(Canvas k) {
+            float w = getWidth(), hh = getHeight(), a = sampler.from[pad] * w, b = sampler.to[pad] * w; box(k, 0, 0, w, hh, T.dp(18), T.CARD);
+            if (sampler.sound[pad].isEmpty()) { tx.setTextSize(T.dp(14)); tx.setTextAlign(Paint.Align.CENTER); label(k, SynthKits.PADS[pad] + " uses the built-in sound", w / 2, hh / 2 - T.dp(10), T.INK); label(k, "Add a WAV or MP3 to replace it", w / 2, hh / 2 + T.dp(12), T.DIM); return; }
+            float bw = w / 160, mid = hh / 2; for (int i = 0; i < top.length; i++) { float x = i * bw, q = Math.max(T.dp(1), top[i] * hh * .42f); box(k, x + bw * .15f, mid - q, x + bw * .85f, mid + q, bw / 3, x >= a && x <= b ? T.CRIMSON : T.LINE); }
+            for (float x : new float[]{a, b}) { box(k, x - T.dp(1), 0, x + T.dp(1), hh, 0, T.EMBER); box(k, x - T.dp(7), mid - T.dp(18), x + T.dp(7), mid + T.dp(18), T.dp(7), T.EMBER); }
+        }
+        @Override public boolean onTouchEvent(MotionEvent m) {
+            if (sampler == null || sampler.sound[pad].isEmpty()) return false; float v = Math.max(0, Math.min(1, m.getX() / getWidth()));
+            if (m.getActionMasked() == MotionEvent.ACTION_DOWN) side = Math.abs(v - sampler.from[pad]) < Math.abs(v - sampler.to[pad]) || v < sampler.from[pad] ? 0 : 1;
+            if (side == 0) sampler.from[pad] = Math.min(v, sampler.to[pad] - .01f); else sampler.to[pad] = Math.max(v, sampler.from[pad] + .01f);
+            if (m.getActionMasked() == MotionEvent.ACTION_UP) tuned(true); invalidate(); return true;
+        }
+    }
+    /** Eight pads; lower on the pad hits harder. */
+    private final class Pads extends Drawn {
+        final int[] at = new int[10]; int down;
+        Pads() { setContentDescription("Eight drum pads"); tx.setTextAlign(Paint.Align.CENTER); tx.setTextSize(T.dp(13)); }
+        @Override protected void onDraw(Canvas k) {
+            float w = getWidth() / 4f, hh = getHeight() / 2f, g = T.dp(4);
+            for (int i = 0; i < 8; i++) { float x = i % 4 * w, y = i / 4 * hh; boolean on = (down >> i & 1) != 0; box(k, x + g, y + g, x + w - g, y + hh - g, T.dp(18), on ? T.CRIMSON : T.LINE); if (!on) box(k, x + g + T.dp(1), y + g + T.dp(1), x + w - g - T.dp(1), y + hh - g - T.dp(1), T.dp(17), T.RAISED); label(k, i == 3 ? "Hat" : i == 4 ? "Open hat" : SynthKits.PADS[i], x + w / 2, y + hh / 2, T.INK); }
+        }
+        @Override public boolean onTouchEvent(MotionEvent m) {
+            int a = m.getActionMasked(), i = m.getActionIndex(), id = m.getPointerId(i);
+            if (a == MotionEvent.ACTION_DOWN) { getParent().requestDisallowInterceptTouchEvent(true); if (Build.VERSION.SDK_INT >= 30) requestUnbufferedDispatch(android.view.InputDevice.SOURCE_CLASS_POINTER); }
+            if ((a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) && id < 10) {
+                float hh = getHeight() / 2f; int n = Math.max(0, Math.min(3, (int) (m.getX(i) * 4 / getWidth()))) + (m.getY(i) >= hh ? 4 : 0); float v = .55f + .45f * Math.max(0, Math.min(1, m.getY(i) % hh / hh));
+                e.pad(n, v); at[id] = n + 1; down |= 1 << n; write(n, 60, v); invalidate();
+            } else if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP) && id < 10) { if (at[id] > 0) down &= ~(1 << at[id] - 1); at[id] = 0; invalidate(); }
+            else if (a == MotionEvent.ACTION_CANCEL) { down = 0; java.util.Arrays.fill(at, 0); invalidate(); }
+            return true;
+        }
+    }
+    /** Two octaves. "In key" leaves only the notes of the song's scale, so nothing sounds wrong. */
+    private final class Keys extends Drawn {
+        final int[] at = new int[10], ch = new int[10]; final int[] notes; final boolean locked = lock; final int m, upper; final int base = OCT[synth] + octave * 12, y = synth;
+        Keys() {
+            setContentDescription("Keyboard"); tx.setTextAlign(Paint.Align.CENTER); int[] sc = {0, 2, 4, 5, 7, 9, 11}; int root = 0;
+            if (locked) { sc = Harmony.STEPS[s().scale]; root = s().root; } m = sc.length; upper = 8;
+            notes = new int[locked ? 16 : 14]; for (int i = 0; i < notes.length; i++) notes[i] = Math.min(120, base + root + i / m * 12 + sc[i % m]);
+        }
+        boolean black(int i) { int d = i % 7; return d != 2 && d != 6 && i < 13; }
+        boolean held(int n) { for (int x : at) if (x == n + 1) return true; return false; }
+        @Override protected void onDraw(Canvas k) {
+            int rows = locked ? 2 : 1, per = locked ? 8 : 14; float w = getWidth() / (float) per, hh = getHeight() / (float) rows, g = T.dp(locked ? 3 : 1);
+            for (int i = 0; i < notes.length; i++) {
+                int rw = locked ? 1 - i / 8 : 0; float x = i % per * w, t = rw * hh; boolean on = held(notes[i]), root = i % m == 0;
+                box(k, x + g, t + g, x + w - g, t + hh - g, T.dp(locked ? 12 : 6), on ? T.CRIMSON : locked ? root ? T.BLOOD : T.RAISED : T.alpha(T.INK, .88f));
+                if (locked || root) { int n = notes[i]; tx.setColor(locked || on ? T.INK : T.VOID); k.drawText(SynthSong.NOTES[n % 12], x + w / 2, t + hh - T.dp(14), tx); }
+            }
+            if (!locked) for (int i = 0; i < 13; i++) if (black(i)) box(k, (i + 1) * w - w * .3f, 0, (i + 1) * w + w * .3f, hh * .58f, T.dp(5), held(notes[i] + 1) ? T.CRIMSON : T.VOID);
+        }
+        int hit(float x, float yy) {
+            if (locked) { int i = Math.max(0, Math.min(7, (int) (x * 8 / getWidth()))) + (yy < getHeight() / 2f ? 8 : 0); return i < notes.length ? notes[i] : -1; }
+            float w = getWidth() / 14f; if (yy < getHeight() * .58f) { int i = Math.round(x / w) - 1; if (i >= 0 && i < 13 && black(i) && Math.abs(x - (i + 1) * w) < w * .36f) return notes[i] + 1; }
+            return notes[Math.max(0, Math.min(13, (int) (x / w)))];
+        }
+        void set(int id, int n, float v) { if (at[id] == n + 1) return; if (at[id] > 0) e.chordOff(y, at[id] - 1, ch[id]); at[id] = n + 1; if (n >= 0) { ch[id] = chordFor(n, y); e.chordOn(y, n, ch[id], v); write(8 + y, n, v, ch[id]); } }
+        @Override public boolean onTouchEvent(MotionEvent m) {
+            int a = m.getActionMasked(), i = m.getActionIndex(), id = m.getPointerId(i);
+            if (a == MotionEvent.ACTION_DOWN) { getParent().requestDisallowInterceptTouchEvent(true); if (Build.VERSION.SDK_INT >= 30) requestUnbufferedDispatch(android.view.InputDevice.SOURCE_CLASS_POINTER); }
+            if ((a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) && id < 10) set(id, hit(m.getX(i), m.getY(i)), .8f);
+            else if (a == MotionEvent.ACTION_MOVE) { for (int q = 0; q < m.getPointerCount(); q++) if (m.getPointerId(q) < 10) set(m.getPointerId(q), hit(m.getX(q), m.getY(q)), .7f); }
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP) { if (id < 10) set(id, -1, 0); }
+            else if (a == MotionEvent.ACTION_CANCEL) for (int q = 0; q < 10; q++) set(q, -1, 0);
+            invalidate(); return true;
+        }
+    }
+    /** Twelve faders with their meters, mute and solo. */
+    private final class Mixer extends Drawn {
+        int drag = -1;
+        Mixer() { setContentDescription("Mixer"); }
+        float x0() { return T.dp(54); } float x1() { return getWidth() - T.dp(92); }
+        @Override protected void onDraw(Canvas k) {
+            SynthSong s = s(); float rh = getHeight() / 12f, a = x0(), b = x1();
+            for (int t = 0; t < 12; t++) {
+                float cy = (t + .5f) * rh, f = a + (b - a) * Math.min(1, s.gain[t] / 1.5f), h2 = T.dp(5), lv = Math.min(1, (float) Math.sqrt(e.level(t)));
+                if (t == track) box(k, -T.dp(6), t * rh + T.dp(1), getWidth(), (t + 1) * rh - T.dp(1), T.dp(12), T.RAISED);
+                label(k, TRACK[t], 0, cy, t == track ? T.EMBER : T.INK); box(k, a, cy - h2, b, cy + h2, h2, T.LINE);
+                if (lv > .02f) box(k, a, cy - h2, a + (b - a) * lv, cy + h2, h2, T.BLOOD); box(k, f - T.dp(4), cy - T.dp(11), f + T.dp(4), cy + T.dp(11), T.dp(4), T.CRIMSON);
+                tog(k, "M", b + T.dp(12), cy, s.mute[t]); tog(k, "S", b + T.dp(54), cy, s.solo[t]);
+            }
+        }
+        void tog(Canvas k, String n, float x, float cy, boolean on) { box(k, x, cy - T.dp(13), x + T.dp(36), cy + T.dp(13), T.dp(13), on ? T.CRIMSON : T.CARD); label(k, n, x + T.dp(13), cy, on ? T.INK : T.DIM); }
+        @Override public boolean onTouchEvent(MotionEvent m) {
+            SynthSong s = s(); float x = m.getX();
+            if (m.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                int t = Math.max(0, Math.min(11, (int) (m.getY() * 12 / getHeight()))); T.tick(this);
+                if (x > x1() + T.dp(6)) { if (x < x1() + T.dp(51)) s.mute[t] = !s.mute[t]; else s.solo[t] = !s.solo[t]; changed(); invalidate(); return true; }
+                if (t != track) { track = t; post(SynthiaSheet.this::fill); return false; }
+                drag = x >= x0() - T.dp(8) ? t : -1; return true;
+            }
+            if (drag >= 0 && m.getActionMasked() == MotionEvent.ACTION_MOVE) { s.gain[drag] = Math.max(0, Math.min(1.5f, (x - x0()) / (x1() - x0()) * 1.5f)); invalidate(); }
+            if (m.getActionMasked() == MotionEvent.ACTION_UP || m.getActionMasked() == MotionEvent.ACTION_CANCEL) { if (drag >= 0) changed(); drag = -1; }
+            return true;
+        }
+    }
+    private interface Read { float get(); } private interface Put { void set(float v); } private interface Say { String of(float v); }
+    private final class Slide extends Drawn {
+        final String n; final float lo, hi, def; final Read g; final Put w; final Say say; long last; float x0; boolean on; final int slop = ViewConfiguration.get(c).getScaledTouchSlop();
+        Slide(String n, float lo, float hi, float def, Read g, Put w, Say say) { this.n = n; this.lo = lo; this.hi = hi; this.def = def; this.g = g; this.w = w; this.say = say; tx.setTextSize(T.dp(14)); says(); }
+        void says() { setContentDescription(n + " " + say.of(g.get())); }
+        float a() { return T.dp(66); } float b() { return getWidth() - T.dp(80); }
+        @Override protected void onDraw(Canvas k) {
+            float cy = getHeight() / 2f, a = a(), b = b(), v = g.get(), f = a + (b - a) * (v - lo) / (hi - lo), z = lo < 0 && hi > 0 ? a + (b - a) * -lo / (hi - lo) : a, q = T.dp(3);
+            label(k, n, 0, cy, T.INK); box(k, a, cy - q, b, cy + q, q, T.LINE); box(k, Math.min(f, z), cy - q, Math.max(f, z), cy + q, q, T.CRIMSON); p.setColor(T.EMBER); k.drawCircle(f, cy, T.dp(10), p); label(k, say.of(v), b + T.dp(16), cy, T.DIM);
+        }
+        @Override public boolean onTouchEvent(MotionEvent m) {
+            int t = m.getActionMasked();
+            if (t == MotionEvent.ACTION_DOWN) { x0 = m.getX(); on = false; return true; }
+            if (t == MotionEvent.ACTION_MOVE) { if (!on && Math.abs(m.getX() - x0) > slop) { on = true; getParent().requestDisallowInterceptTouchEvent(true); } if (on) at(m.getX()); }
+            if (t == MotionEvent.ACTION_UP) { if (!on) { if (m.getEventTime() - last < 320) { w.set(def); invalidate(); } else at(m.getX()); last = m.getEventTime(); T.tick(this); } says(); changed(); }
+            return true;
+        }
+        void at(float x) { if (x < a() - T.dp(16)) return; w.set(lo + (hi - lo) * Math.max(0, Math.min(1, (x - a()) / (b() - a())))); invalidate(); }
+    }
+}

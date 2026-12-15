@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sith OS for Android</title>
+<meta name="description" content="A crimson Android launcher with a beat studio and its own Linux terminal. Free download, no account needed.">
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="Sith OS for Android"><meta property="og:description" content="A crimson home screen with a beat studio and its own Linux terminal."><meta property="og:image" content="https://apotheon369-lang.github.io/sith-os/icons/empire.png">
+<link rel="icon" href="icons/favicon.png">
+<style>
+@font-face{font-family:Orb;src:url(fonts/orbitron-700.woff2) format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:Petch;src:url(fonts/chakrapetch-400.woff2) format("woff2");font-weight:400;font-display:swap}
+:root{--void:#000;--blood:#4a0613;--crimson:#d90f2e;--ember:#ff5c70;--ink:#fbeef0;--ash:#c0a1a7;--line:#35101a;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{background:var(--void);color:var(--ink);font:400 1.0625rem/1.6 Petch,system-ui,sans-serif;overflow-x:hidden}
+h1,h2,h3{font-family:Orb,system-ui,sans-serif;font-weight:700;line-height:1.15;text-wrap:balance}
+a{color:var(--ember);text-underline-offset:.2em}
+:focus-visible{outline:3px solid var(--ember);outline-offset:4px;border-radius:12px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.wrap{width:min(1080px,100% - 2.5rem);margin-inline:auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:60px;padding:0 2rem;border-radius:30px;background:linear-gradient(#f2304b,#a30a22);box-shadow:inset 0 1px 0 #ff8b9a,inset 0 -2px 0 #5c0512;color:#fff;font-size:1.1875rem;text-decoration:none}
+.btn:active{transform:scale(.97)}
+.btn.small{min-height:48px;padding:0 1.5rem;border-radius:24px;font-size:1rem}
+.hero{position:relative;overflow:hidden;padding:2.5rem 0 4rem;text-align:center;background:radial-gradient(60% 46% at 50% 33%,#6b0a1d 0,#2b040c 45%,transparent 100%)}
+.ring{height:235px;perspective:900px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none}
+.ring.held{cursor:grabbing}
+.spin{position:absolute;left:50%;width:0;height:220px;transform-style:preserve-3d}
+.spin a{position:absolute;left:-52px;top:70px;width:104px;height:104px;border-radius:30px}
+.spin img{display:block;width:100%;height:100%;pointer-events:none}
+.hero h1{font-size:clamp(3rem,15vw,7.5rem);letter-spacing:-.02em}
+.hero .lead{max-width:34rem;margin:1rem auto 2rem;font-size:1.25rem;line-height:1.5}
+.meta,.asks{color:var(--ash);font-size:.9375rem}
+.hero .meta{margin-top:1rem}
+section{padding-block:4rem}
+h2{font-size:clamp(1.625rem,5vw,2.5rem);margin-bottom:1.25rem}
+h3{font-size:1.1875rem}
+.inside{display:grid;gap:2.25rem 3.5rem}
+.inside h3{margin-bottom:.4rem}
+.inside p{max-width:34rem;color:var(--ash)}
+.lab{display:flex;gap:1.25rem;align-items:flex-start;padding:1.75rem;border-radius:34px;background:linear-gradient(#3b0a15,#140308);box-shadow:inset 0 1px 0 #7d2133}
+.lab img{flex:none;width:84px;height:84px}
+.lab p{color:var(--ink)}
+.apps{list-style:none;padding:0;border-top:1px solid var(--line)}
+.app{display:grid;grid-template-columns:84px 1fr;gap:.75rem 1.25rem;padding:1.75rem 0;border-bottom:1px solid var(--line);scroll-margin-top:1rem}
+.app:target h3,#synthia:target h3{color:var(--ember)}
+.app p{margin-top:.35rem;max-width:34rem}
+.get{grid-column:2;display:flex;flex-wrap:wrap;gap:.6rem 1.25rem;align-items:center}
+.src{font-size:.9375rem;padding:.6rem 0}
+.steps{padding-left:1.4rem;display:grid;gap:1rem;max-width:42rem}
+.steps li{padding-left:.5rem}
+.steps li::marker{font-family:Orb;color:var(--ember)}
+.note{margin-top:2rem;max-width:42rem;color:var(--ash)}
+footer{padding:2.5rem 0 4rem;border-top:1px solid var(--line);color:var(--ash);font-size:.9375rem}
+footer p{max-width:44rem;margin-top:.6rem}
+@media (min-width:760px){.inside{grid-template-columns:1fr 1fr}.lab{grid-column:1/-1}.app{grid-template-columns:84px 1fr 15rem;align-items:center}.get{grid-column:3;flex-direction:column;align-items:flex-start;gap:.35rem}.ring{height:260px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="hero" id="top">
+<div class="ring" id="ring"><div class="spin" id="spin">{{RING}}</div></div>
+<div class="wrap">
+<h1>Sith OS</h1>
+<p class="lead">A home screen for Android that looks like the dark side runs it. It has a beat studio and a real Linux terminal inside.</p>
+<a class="btn" href="{{OS}}">Download Sith OS</a>
+<p class="meta">Early version {{VER}}, {{OSSIZE}}, Android 8 or newer. Free, no account needed.</p>
+</div>
+</header>
+<main>
+<section class="wrap inside" aria-labelledby="in">
+<h2 id="in" style="grid-column:1/-1;margin:0">What's inside</h2>
+<div class="lab" id="synthia"><img src="icons/synthia.png" alt=""><div><h3>Synthia, the beat studio</h3><p>Tap Shablam and a whole beat appears in the style you pick. Then change it: drum grid, piano roll, 68 chord progressions, a song timeline, effects, and a sampler for your own sounds.</p></div></div>
+<div><h3>Its own Linux</h3><p>Open the terminal and Sith OS sets up a small Ubuntu. No root and no other app. Claude Code, Codex and Antigravity install themselves the first time you type their names. They need your own account.</p></div>
+<div><h3>Twenty themes, a hundred fonts</h3><p>Sith Forge changes the colors, icons and lettering of everything at once.</p></div>
+<div><h3>Album vault</h3><p>Find free, legal albums from the Internet Archive, play them, or keep them on your phone.</p></div>
+<div><h3>Holocron and Tesseract</h3><p>Spin your apps on a ring, like the one above, or reach them on the corners of a turning hypercube.</p></div>
+</section>
+<section class="wrap" id="apps">
+<h2>More Sith apps</h2>
+<p style="max-width:36rem;margin-bottom:2rem">Each one works by itself, with or without Sith OS. <a href="{{ZIP}}">Download all of them in one zip</a></p>
+<ul class="apps">{{ROWS}}
+</ul>
+</section>
+<section class="wrap" id="install">
+<h2>How to install</h2>
+<ol class="steps">
+<li>Tap Download on this page, on your Android phone.</li>
+<li>Open the file from the notification, or from Downloads in your files app.</li>
+<li>Android asks whether your browser may install apps. Allow it, then tap Install.</li>
+<li>To use Sith OS as your home screen, open it and follow its setup. You can switch back at any time in Settings, under Default apps, Home app.</li>
+</ol>
+<p class="note">These apps don't come from the Play Store, so Android or Play Protect may warn you. If a switch is greyed out with "Restricted setting", open the app's App info page, tap the three dots and choose "Allow restricted settings". Only do that for apps you trust. You can compare a download with the <a href="{{SUMS}}">list of checksums</a>.</p>
+</section>
+</main>
+<footer><div class="wrap"><p><a href="https://github.com/apotheon369-lang/sith-os">Source code and older versions on GitHub</a></p><p>Sith OS is a fan-made project. It isn't connected to or endorsed by Lucasfilm or Disney.</p></div></footer>
+<script>
+(function(){
+  var ring=document.getElementById('ring'),spin=document.getElementById('spin'),a=[].slice.call(spin.children),n=a.length,still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  var at=still?0:-200,v=0,held=false,moved=0,x=0,t=0,run=false,r=Math.min(330,Math.max(205,innerWidth*.36));
+  function draw(){
+    for(var i=0;i<n;i++){var d=(at+i*360/n)*Math.PI/180,z=Math.cos(d);
+      a[i].style.transform='translate3d('+Math.sin(d)*r+'px,'+(-z*16)+'px,'+(z*r-r)+'px)';a[i].style.opacity=.28+.72*(z+1)/2;a[i].style.zIndex=Math.round(z*100)+100;}
+  }
+  function loop(now){
+    var dt=Math.min(100,now-t);t=now;if(held){run=false;return;}
+    var rest=Math.round(at/(360/n))*(360/n);
+    if(Math.abs(v)>.02){at+=v*dt;v*=Math.pow(.996,dt);}else{at+=(rest-at)*Math.min(1,dt*.008);if(Math.abs(rest-at)<.05){at=rest;run=false;draw();return;}}
+    draw();requestAnimationFrame(loop);
+  }
+  function go(){if(!run){run=true;t=performance.now();requestAnimationFrame(loop);}}
+  ring.addEventListener('pointerdown',function(e){held=true;moved=0;x=e.clientX;v=0;t=e.timeStamp;ring.classList.add('held');});
+  addEventListener('pointermove',function(e){if(!held)return;var d=e.clientX-x,dt=Math.max(1,e.timeStamp-t);x=e.clientX;t=e.timeStamp;moved+=Math.abs(d);at+=d*.32;v=.7*v+.3*(d*.32/dt);draw();});
+  function up(){if(!held)return;held=false;ring.classList.remove('held');if(still)v=0;go();}
+  addEventListener('pointerup',up);addEventListener('pointercancel',up);
+  ring.addEventListener('click',function(e){if(moved>8)e.preventDefault();});
+  a.forEach(function(el,i){el.addEventListener('focus',function(){if(el.matches(':focus-visible')){at=-i*360/n;draw();}});});
+  addEventListener('resize',function(){r=Math.min(330,Math.max(205,innerWidth*.36));draw();});
+  draw();if(!still){v=.8;go();}
+})();
+</script>
+</body>
+</html>

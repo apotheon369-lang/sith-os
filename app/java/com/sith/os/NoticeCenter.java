@@ -236,6 +236,9 @@ final class NoticeCenter extends FrameLayout implements Live {
         });
         bottomBar.addView(closeBtn, new LinearLayout.LayoutParams(T.dp(48), T.dp(48)));
 
+        LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        navLp.leftMargin = navLp.rightMargin = T.dp(16);
+        root.addView(new SithBar(c, h, "notices"), navLp);
         root.addView(bottomBar, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         applyInsets();
     }

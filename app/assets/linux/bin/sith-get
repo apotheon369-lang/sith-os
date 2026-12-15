@@ -1,0 +1,20 @@
+#!/bin/bash
+# sith-get claude|codex|agy|node|adb|ffmpeg   installs it, or updates it
+set -e -o pipefail
+sith-setup || exit 1
+bin=$HOME/.local/bin; mkdir -p "$bin" /opt; export PATH="$bin:$PATH"
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+case "$(dpkg --print-architecture)" in arm64) cx=aarch64 ag=arm64 nd=arm64 ;; amd64) cx=x86_64 ag=x64 nd=x64 ;; *) cx= ;; esac
+case "$1" in claude|codex|agy|node) [ -n "$cx" ] || { echo "$1 isn't made for 32-bit phones. The Linux shell and other programs work."; exit 1; } ;; esac
+gh() { curl -fL --progress-bar -o "$tmp/a.tgz" "https://github.com/$1/releases/latest/download/$2"; }
+case "$1" in
+  claude) echo "Installing Claude Code"; curl -fsSL https://claude.ai/install.sh -o "$tmp/i.sh"; bash "$tmp/i.sh" ;;
+  codex) echo "Installing Codex"; gh openai/codex codex-$cx-unknown-linux-musl.tar.gz; tar xzf "$tmp/a.tgz" -C "$tmp"; install -m755 "$tmp/codex-$cx-unknown-linux-musl" "$bin/codex" ;;
+  agy) echo "Installing Antigravity"; gh google-antigravity/antigravity-cli agy_cli_linux_$ag.tar.gz; mkdir "$tmp/x"; tar xzf "$tmp/a.tgz" -C "$tmp/x"; rm -rf /opt/agy; mv "$tmp/x" /opt/agy
+       f=$(find /opt/agy -type f \( -name agy -o -name antigravity \) | head -1); [ -n "$f" ]; chmod 755 "$f"; ln -sf "$f" "$bin/agy" ;;
+  node) echo "Installing Node.js, for plugins that need npm or npx"; base=https://nodejs.org/dist/latest-v22.x; line=$(curl -fsSL $base/SHASUMS256.txt | grep "linux-$nd.tar.xz$"); n=${line##* }
+        curl -fL --progress-bar -o "$tmp/$n" "$base/$n"; (cd "$tmp"; echo "$line" | sha256sum -c --quiet); rm -rf /opt/node; mkdir /opt/node; tar xJf "$tmp/$n" -C /opt/node --strip-components=1; for x in node npm npx; do ln -sf /opt/node/bin/$x /usr/local/bin/$x; done; npm config set prefix "$HOME/.local" ;;
+  adb|ffmpeg) apt-get install -yq --no-install-recommends "$1" ;;
+  *) sed -n 2p "$0"; exit 2 ;;
+esac
+echo "Done."

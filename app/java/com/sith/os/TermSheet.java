@@ -33,7 +33,6 @@ final class TermSheet extends FrameLayout implements Live {
         {"Sith Empire", "if type sith-empire >/dev/null 2>&1; then sith-empire; elif [ -d \"$HOME/sith-empire\" ]; then ls -la \"$HOME/sith-empire\"; elif [ -d \"$HOME/sith-os\" ]; then ls -la \"$HOME/sith-os\"; else echo 'Sith Empire not found'; fi"}
     };
 
-    private static final String OMALAUNCHER_PKG = "dev.omalauncher";
 
     private final Context ctx;
     private final Host host;
@@ -372,14 +371,14 @@ final class TermSheet extends FrameLayout implements Live {
         icon.setImageDrawable(new Glyph("terminal", T.CRIMSON));
         header.addView(icon, new LinearLayout.LayoutParams(T.dp(26), T.dp(26)));
 
-        TextView title = T.heading(ctx, "Linux is asleep", 20);
+        TextView title = T.heading(ctx, "Linux didn't start", 20);
         LinearLayout.LayoutParams tlLp = new LinearLayout.LayoutParams(-2, -2);
         tlLp.leftMargin = T.dp(12);
         header.addView(title, tlLp);
 
         TextView explain = T.text(
             ctx,
-            "The local Linux terminal bridge is not running yet. Open Omalauncher to wake Linux, then retry.",
+            "Try again first. If it keeps failing, reinstall Linux: your home folder stays, programs you installed are removed.",
             14,
             T.DIM
         );
@@ -398,12 +397,12 @@ final class TermSheet extends FrameLayout implements Live {
         actLp.topMargin = T.dp(20);
         card.addView(actions, actLp);
 
-        final TextView wakeBtn = T.text(ctx, "Open Omalauncher", 14, T.INK);
+        final TextView wakeBtn = T.text(ctx, "Reinstall Linux", 14, T.INK);
         wakeBtn.setGravity(Gravity.CENTER);
         wakeBtn.setBackground(T.hot(18));
         wakeBtn.setPadding(T.dp(12), 0, T.dp(12), 0);
         T.tap(wakeBtn, new Runnable() {
-            @Override public void run() { openOmalauncher(wakeBtn); }
+            @Override public void run() { reinstall(wakeBtn); }
         });
         LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(0, T.dp(48), 1f);
         actions.addView(wakeBtn, wLp);
@@ -822,7 +821,7 @@ final class TermSheet extends FrameLayout implements Live {
             termView.setVisibility(INVISIBLE);
             endedBar.setVisibility(GONE);
             String msg = active.statusMsg;
-            if (msg != null && !msg.isEmpty() && !"Linux is asleep".equals(msg)) {
+            if (msg != null && !msg.isEmpty()) {
                 asleepDetail.setText(msg);
                 asleepDetail.setVisibility(VISIBLE);
             } else {
@@ -860,22 +859,11 @@ final class TermSheet extends FrameLayout implements Live {
         v.setTranslationY(0f);
     }
 
-    private void openOmalauncher(View anchor) {
-        try {
-            Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(OMALAUNCHER_PKG);
-            if (launch != null) {
-                host.start(launch);
-                return;
-            }
-        } catch (RuntimeException ignored) {}
-
-        for (App a : host.apps()) {
-            if (OMALAUNCHER_PKG.equals(a.pkg)) {
-                host.launch(a, anchor);
-                return;
-            }
-        }
-        host.toast("Omalauncher is not installed");
+    private long sure;
+    private void reinstall(TextView b) {
+        if (System.currentTimeMillis() - sure > 5000) { sure = System.currentTimeMillis(); b.setText("Tap again to reinstall"); b.postDelayed(() -> b.setText("Reinstall Linux"), 5000); return; }
+        sure = 0; if (alive() > 0) { host.toast("Close the other terminal tabs first"); return; }
+        Linux.reset(ctx); retryActiveTab();
     }
 
     /** Sessions still running. */

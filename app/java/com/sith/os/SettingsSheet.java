@@ -651,7 +651,19 @@ final class SettingsSheet extends FrameLayout implements Live {
         card.addView(divider());
         card.addView(infoRow("Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"));
 
+        card.addView(divider());
+        View lic = infoRow("Open source licenses", "Read");
+        lic.setMinimumHeight(T.dp(48));
+        T.tap(lic, this::licenses);
+        card.addView(lic);
+
         return card;
+    }
+
+    private void licenses() {
+        StringBuilder s = new StringBuilder();
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(ctx.getAssets().open("licenses.txt"), "UTF-8"))) { for (String l; (l = r.readLine()) != null; ) s.append(l).append('\n'); } catch (java.io.IOException e) { return; }
+        new android.app.AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Open source licenses").setMessage(s).setPositiveButton("Close", null).show();
     }
 
     private View infoRow(String label, String value) {

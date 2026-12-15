@@ -1,0 +1,6 @@
+#!/bin/bash
+# Pick a file on the phone; it arrives in ~/import. A sith-home archive is unpacked into the home folder.
+mkdir -p ~/import; rm -f /run/sith/imported; printf 'import:' > /run/sith/.open && mv /run/sith/.open /run/sith/open
+echo "Pick a file on the phone. Ctrl+C stops waiting."; until [ -e /run/sith/imported ]; do sleep .5; done
+f=$(cat /run/sith/imported); rm -f /run/sith/imported; [ -n "$f" ] || { echo "Nothing picked."; exit 1; }
+echo "Arrived: ~/import/$f"; case "$f" in sith-home*.tar.gz|sith-home*.tgz) read -rp "Unpack it into your home folder? Files with the same name are replaced. [y/N] " a; [ "$a" = y ] && tar xzf ~/import/"$f" -C ~ --no-same-owner && echo "Unpacked." ;; esac

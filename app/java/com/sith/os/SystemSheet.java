@@ -1888,7 +1888,7 @@ final class SystemSheet extends FrameLayout implements Live {
             for (int i = 0; i < launcherApps.size(); i++) {
                 App a = launcherApps.get(i);
                 launchablePkgs.add(a.pkg);
-                if (a.icon != null && !sithIcons.containsKey(a.pkg)) {
+                if (a.icon != null && !a.ours() && !sithIcons.containsKey(a.pkg)) {
                     sithIcons.put(a.pkg, a.icon);
                 }
             }

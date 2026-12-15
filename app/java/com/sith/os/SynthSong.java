@@ -39,6 +39,19 @@ final class SynthSong {
     final byte[][][] len = new byte[PATTERNS][TRACKS][STEPS];
     /** Hits per step, 1-4 (hi-hat rolls). */
     final byte[][][] ratchet = new byte[PATTERNS][TRACKS][STEPS];
+    /** Chord on each step of the synth tracks: 0 for a single note, else its number in Harmony.CHORDS plus 1. */
+    final byte[][][] chord = new byte[PATTERNS][4][STEPS];
+    /** The key: 0-11 and a number in Harmony.SCALES. */
+    volatile int root = 0, scale = 1;
+    /** One of the user's own kits, or empty for the built-in kit. */
+    volatile String userKit = "";
+    static final int BANDS = 20;
+    /** The parametric EQ: type 0 bell, 1 low shelf, 2 high shelf, 3 low cut, 4 high cut; Hz, dB, Q. */
+    final int[] eqType = new int[BANDS];
+    final float[] eqF = new float[BANDS], eqG = new float[BANDS], eqQ = new float[BANDS];
+    volatile int eqN = 5;
+    volatile float chorus = 0, phaser = 0;
+    void flat() { float[] f = {80, 250, 1000, 4000, 10000}; for (int i = 0; i < BANDS; i++) { eqType[i] = i == 0 ? 1 : i == 4 ? 2 : 0; eqF[i] = i < 5 ? f[i] : 1000; eqG[i] = 0; eqQ[i] = i == 0 || i == 4 ? .7f : 1; } eqN = 5; }
     volatile int bars = 1;
     volatile float bpm = 120, swing = 0;
     volatile int kit = 0;
@@ -49,17 +62,23 @@ final class SynthSong {
     /** Pattern order; empty loops the current pattern. */
     volatile int[] chain = new int[0];
     volatile int current = 0;
+    /** The arrangement: lanes are drums, bass, lead, keys, pad; a cell is 0 for silence or a pattern's number plus 1. */
+    static final int LANES = 5, MAX_BARS = 128;
+    final byte[][] arr = new byte[LANES][MAX_BARS];
+    /** Bars shown on the timeline; the song itself ends at the last filled one. */
+    volatile int songBars = 16;
     volatile float low = 0, mid = 0, high = 0, drive = 0, glue = .25f, width = 1, ceiling = -1;
     /** What shablam made last, for display: "Trap", "F# phrygian". Empty when unknown. */
     volatile String style = "", key = "";
 
-    SynthSong() { for (int p = 0; p < PATTERNS; p++) clear(p); }
+    SynthSong() { flat(); for (int p = 0; p < PATTERNS; p++) clear(p); }
 
     static SynthSong fresh() { return new SynthSong(); }
 
     /** Empties one pattern, leaving playable defaults under every step. */
     void clear(int p) {
         if (p < 0 || p >= PATTERNS) return;
+        for (byte[] a : chord[p]) Arrays.fill(a, (byte) 0);
         for (int t = 0; t < TRACKS; t++) {
             Arrays.fill(vel[p][t], (byte) 0);
             Arrays.fill(note[p][t], (byte) DEF_NOTE[t]);
@@ -67,6 +86,75 @@ final class SynthSong {
             Arrays.fill(ratchet[p][t], (byte) 1);
         }
     }
+
+    // ---------------------------------------------------------------- key and chords
+
+    private void keyFrom(String k) { if (k == null) return; int i = k.indexOf(' '); if (i < 1) return; for (int n = 0; n < 12; n++) if (NOTES[n].equals(k.substring(0, i))) { root = n; scale = Harmony.scale(k.substring(i + 1)); } }
+    void key(int newRoot, int newScale) { root = newRoot; scale = newScale; key = NOTES[newRoot] + " " + Harmony.SCALES[newScale]; }
+    /** Moves every synth note to another key, the short way round. */
+    void transpose(int by) {
+        by = Math.floorMod(by, 12); if (by > 6) by -= 12;
+        for (byte[][] p : note) for (int t = 8; t < TRACKS; t++) for (int i = 0; i < STEPS; i++) { int n = p[t][i] + by; p[t][i] = (byte) (n > 108 ? n - 12 : n < 21 ? n + 12 : n); }
+    }
+    /** Makes a pattern four bars long by repeating what it has. */
+    void stretch(int p) {
+        int n = bars; if (n >= 4) return;
+        for (int q = 0; q < PATTERNS; q++) { for (int b = n; b < 4; b++) copyBar(q, b % n, b); }
+        bars = 4;
+    }
+    void copyBar(int p, int from, int to) {
+        for (int t = 0; t < TRACKS; t++) for (byte[][][] a : new byte[][][][]{note, len, ratchet, vel}) System.arraycopy(a[p][t], from * 16, a[p][t], to * 16, 16);
+        for (byte[] a : chord[p]) System.arraycopy(a, from * 16, a, to * 16, 16);
+    }
+    void copyPattern(int from, int to) { for (int t = 0; t < TRACKS; t++) for (byte[][][] a : new byte[][][][]{note, len, ratchet, vel}) System.arraycopy(a[from][t], 0, a[to][t], 0, STEPS); for (int t = 0; t < 4; t++) System.arraycopy(chord[from][t], 0, chord[to][t], 0, STEPS); }
+    static final String[] FEELS = {"Keys, held", "Keys, bouncing", "Keys and bass", "Keys, bass and pad"};
+    /** Spreads up to 16 chords over a pattern's four bars. */
+    void chords(int p, java.util.List<int[]> list, int feel) {
+        int n = list.size(); if (n == 0) return; int slots = n <= 1 ? 1 : n <= 2 ? 2 : n <= 4 ? 4 : n <= 8 ? 8 : 16, w = STEPS / slots; stretch(p);
+        int[] lanes = feel == 3 ? new int[]{CHORDS, BASS, PAD} : feel == 2 ? new int[]{CHORDS, BASS} : new int[]{CHORDS};
+        for (int t : lanes) { Arrays.fill(vel[p][t], (byte) 0); Arrays.fill(chord[p][t - 8], (byte) 0); Arrays.fill(ratchet[p][t], (byte) 1); }
+        for (int i = 0; i < slots; i++) {
+            int[] c = list.get(Math.min(i, n - 1)); int pc = (root + c[0]) % 12, at = i * w, keys = 48 + pc > 57 ? 36 + pc : 48 + pc, low = 24 + pc < 28 ? 36 + pc : 24 + pc;
+            if (feel == 1) { for (int s = 0; s < w; s += 8) for (int o : new int[]{0, 3, 6}) if (s + o < w) step(p, CHORDS, at + s + o, keys, o == 6 ? 2 : 3, c[1] + 1, o == 0 ? 96 : 78); }
+            else step(p, CHORDS, at, keys, w, c[1] + 1, 92);
+            if (feel >= 2) { if (w >= 8) { step(p, BASS, at, low, w / 2, 0, 104); step(p, BASS, at + w * 5 / 8, low, w * 3 / 8, 0, 90); } else step(p, BASS, at, low, w, 0, 100); }
+            if (feel == 3) step(p, PAD, at, keys, w, c[1] + 1, 80);
+        }
+    }
+    private void step(int p, int t, int st, int midi, int length, int ch, int v) { note[p][t][st] = (byte) midi; len[p][t][st] = (byte) clamp(length, 1, STEPS); ratchet[p][t][st] = 1; chord[p][t - 8][st] = (byte) ch; vel[p][t][st] = (byte) v; }
+
+    // ---------------------------------------------------------------- arrangement
+
+    static int lane(int track) { return track < 8 ? 0 : track - 7; }
+    /** Bars until the last filled one; 0 for an empty song. */
+    int songLength() { for (int b = Math.min(songBars, MAX_BARS) - 1; b >= 0; b--) for (int l = 0; l < LANES; l++) if (arr[l][b] != 0) return b + 1; return 0; }
+    /** Which bar of its pattern a cell plays: the same pattern side by side runs on and starts over after its last bar. */
+    int barOf(int lane, int bar) { int c = arr[lane][bar], n = 0; while (bar - n - 1 >= 0 && arr[lane][bar - n - 1] == c) n++; return n % Math.max(1, Math.min(4, bars)); }
+    void fill(int lane, int from, int count, int cell) { for (int b = Math.max(0, from); b < Math.min(songBars, from + count); b++) arr[lane][b] = (byte) cell; }
+    /** Makes room at a bar, moving the rest later. Copies the bars before it when copy is true, else leaves them empty. False when the song is full. */
+    boolean insert(int at, int count, boolean copy) {
+        if (count <= 0 || songBars + count > MAX_BARS) return false;
+        at = clamp(at, 0, songBars); int n = songBars; songBars = n + count;
+        for (byte[] a : arr) { System.arraycopy(a, at, a, at + count, n - at); for (int i = 0; i < count; i++) a[at + i] = copy && at - count + i >= 0 ? a[at - count + i] : 0; }
+        return true;
+    }
+    void remove(int at, int count) {
+        if (at < 0 || at >= songBars) return;
+        count = Math.min(count, songBars - at); int n = songBars;
+        for (byte[] a : arr) { System.arraycopy(a, at + count, a, at, n - at - count); Arrays.fill(a, n - count, n, (byte) 0); }
+        songBars = Math.max(4, n - count);
+    }
+    /** A whole song from one or two patterns: {bars, lanes as bits (1 drums, 2 bass, 4 lead, 8 keys, 16 pad), 1 for the hook's pattern}. */
+    void build(int[][] plan, int verse, int hook) {
+        for (byte[] a : arr) Arrays.fill(a, (byte) 0);
+        int n = 0; for (int[] p : plan) n += p[0]; songBars = Math.min(MAX_BARS, Math.max(16, n));
+        int at = 0; for (int[] p : plan) { for (int l = 0; l < LANES; l++) if ((p[1] >> l & 1) != 0) fill(l, at, p[0], 1 + (p[2] == 1 ? hook : verse)); at += p[0]; }
+    }
+    static final String[] PLANS = {"Full song", "Club build and drop", "Short clip"};
+    static final int[][][] PLAN = {
+        {{4, 24, 0}, {8, 11, 0}, {8, 31, 1}, {8, 27, 0}, {8, 31, 1}, {4, 28, 0}, {8, 31, 1}, {4, 24, 0}},
+        {{8, 1, 0}, {8, 3, 0}, {4, 24, 0}, {4, 28, 0}, {16, 31, 1}, {8, 24, 0}, {4, 28, 0}, {16, 31, 1}, {8, 3, 0}},
+        {{2, 24, 0}, {8, 31, 0}, {4, 31, 1}, {2, 24, 0}}};
 
     // ---------------------------------------------------------------- JSON
 
@@ -95,6 +183,15 @@ final class SynthSong {
             int[] c = chain;
             if (c != null) for (int x : c) ch.put(x);
             o.put("chain", ch);
+            JSONArray ar = new JSONArray();
+            for (byte[] a : arr) { StringBuilder b = new StringBuilder(); for (int i = 0; i < songBars; i++) b.append((char) ('0' + a[i])); ar.put(b.toString()); }
+            o.put("arr", ar);
+            o.put("songBars", songBars);
+            o.put("root", root); o.put("scale", Harmony.SCALES[scale]); o.put("userKit", userKit); o.put("chorus", r3(chorus)); o.put("phaser", r3(phaser));
+            JSONArray eq = new JSONArray(); for (int i = 0; i < eqN; i++) eq.put(new JSONArray().put(eqType[i]).put(r3(eqF[i])).put(r3(eqG[i])).put(r3(eqQ[i]))); o.put("eq", eq);
+            JSONArray cs = new JSONArray();
+            for (int p = 0; p < PATTERNS; p++) for (int t = 0; t < 4; t++) { StringBuilder b = new StringBuilder(); for (int i = 0; i < STEPS; i++) if (chord[p][t][i] > 0 && vel[p][8 + t][i] > 0) { hex(b, i); hex(b, chord[p][t][i]); } cs.put(b.toString()); }
+            o.put("chords", cs);
             JSONObject m = new JSONObject();
             m.put("low", r3(low)); m.put("mid", r3(mid)); m.put("high", r3(high));
             m.put("drive", r3(drive)); m.put("glue", r3(glue)); m.put("width", r3(width)); m.put("ceiling", r3(ceiling));
@@ -147,6 +244,16 @@ final class SynthSong {
                 }
                 s.chain = Arrays.copyOf(tmp, k);
             }
+            s.keyFrom(s.key);
+            s.root = clamp(o.optInt("root", s.root), 0, 11); if (o.has("scale")) s.scale = Harmony.scale(o.optString("scale")); s.userKit = o.optString("userKit", "");
+            s.chorus = num(o.optDouble("chorus", 0), 0, 1, 0); s.phaser = num(o.optDouble("phaser", 0), 0, 1, 0);
+            JSONArray eq = o.optJSONArray("eq");
+            if (eq != null) { s.eqN = clamp(eq.length(), 0, BANDS); for (int i = 0; i < s.eqN; i++) { JSONArray b = eq.optJSONArray(i); if (b == null) continue; s.eqType[i] = clamp(b.optInt(0), 0, 4); s.eqF[i] = num(b.optDouble(1), 20, 20000, 1000); s.eqG[i] = num(b.optDouble(2), -18, 18, 0); s.eqQ[i] = num(b.optDouble(3), .2f, 12, 1); } }
+            JSONArray cs = o.optJSONArray("chords");
+            if (cs != null) for (int k = 0; k < Math.min(cs.length(), PATTERNS * 4); k++) { String b = cs.optString(k, ""); for (int i = 0; i + 4 <= b.length(); i += 4) { int st = hx(b, i), v = hx(b, i + 2); if (st >= 0 && st < STEPS && v >= 0) s.chord[k / 4][k % 4][st] = (byte) clamp(v, 0, Harmony.CHORDS.length); } }
+            s.songBars = clamp(o.optInt("songBars", 16), 4, MAX_BARS);
+            JSONArray ar = o.optJSONArray("arr");
+            if (ar != null) for (int l = 0; l < Math.min(ar.length(), LANES); l++) { String b = ar.optString(l, ""); for (int i = 0; i < Math.min(b.length(), s.songBars); i++) s.arr[l][i] = (byte) clamp(b.charAt(i) - '0', 0, PATTERNS); }
             JSONObject m = o.optJSONObject("master");
             if (m != null) {
                 s.low = num(m.optDouble("low", 0), -12, 12, 0);
@@ -263,6 +370,7 @@ final class SynthSong {
             System.arraycopy(m.l[t], 0, len[p][t], 0, STEPS);
             System.arraycopy(m.ra[t], 0, ratchet[p][t], 0, STEPS);
         }
+        for (byte[] a : chord[p]) Arrays.fill(a, (byte) 0);
         for (int t = 0; t < TRACKS; t++) System.arraycopy(m.v[t], 0, vel[p][t], 0, STEPS);
         bars = 4;
         bpm = m.bpm;
@@ -277,7 +385,7 @@ final class SynthSong {
         Arrays.fill(solo, false);
         low = m.low; mid = m.mid; high = m.high; drive = m.drive; glue = m.glue; width = m.width; ceiling = m.ceiling;
         style = STYLES[si];
-        key = NOTES[m.tonic] + " " + MODES[m.mode];
+        key = NOTES[m.tonic] + " " + MODES[m.mode]; keyFrom(key);
     }
 
     /** The rule-based composer. One use per beat; everything comes from one seeded Random. */

@@ -14,5 +14,7 @@ final class App {
     }
     /** Stable id, as Store keeps it: "pkg/cls". */
     String key() { return pkg + "/" + cls; }
+    /** A part of Sith OS shown as an app; its class is "#" and the name MainActivity opens it by. */
+    boolean ours() { return cls.startsWith("#"); }
     ComponentName component() { return new ComponentName(pkg, cls); }
 }

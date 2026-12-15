@@ -1,0 +1,3 @@
+#!/bin/bash
+# Opens a web link in the phone's browser
+case "$1" in http://*|https://*) printf '%s' "$1" > /run/sith/.open && mv /run/sith/.open /run/sith/open ;; *) echo "Only web links can be opened: $1" >&2; exit 1 ;; esac
