@@ -17,6 +17,13 @@ sign() { $D shell "am broadcast -n com.sith.os/.LinkReceiver --es sign '$1'" | g
 warn() {
   paused && { echo "PAUSED by the owner: not touching the phone"; exit 3; }
   omalauncher notify "❗ Claude is about to tap" "${1:-Testing Sith OS}. The stop button is on screen." >/dev/null 2>&1
-  sign "Claude is tapping" || echo "the on-screen sign is off"; sleep 3; trap free EXIT
+  # an update restarts the sign's service, which takes Android a few seconds
+  local n=0; until sign "Claude is tapping"; do n=$((n+1)); [ $n -ge 15 ] && { echo "NO SIGN on screen: not touching the phone"; exit 4; }; sleep 1; done
+  trap free EXIT; sleep 3
 }
 free() { sign ""; omalauncher notify "✅ The phone is yours" "Claude is done tapping for now." >/dev/null 2>&1; }
+W="dumpsys activity service com.android.systemui/.SystemUIService WMShell splitscreen"
+task() { $D shell am stack list 2>/dev/null | tr -d '\r' | sed -nE "s/.*taskId=([0-9]+): ${1//\//\\/}.*/\1/p" | head -1; }
+# Sith OS on top, the Claude window below
+split() { local c=$(task dev.omalauncher/dev.omalauncher.ClaudeWindow) s=$(task com.sith.os/); $D shell "am task focus $c" 2>/dev/null; sleep 1; $D shell "$W moveToSideStage $s 0" >/dev/null; sleep 2; }
+unsplit() { $D shell "$W exitSplitScreen $(task dev.omalauncher/dev.omalauncher.ClaudeWindow)" >/dev/null; }

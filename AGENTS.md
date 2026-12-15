@@ -41,3 +41,4 @@ A native Android launcher (package com.sith.os): iOS calm and motion, evil dark 
 - Holocron extends FrameLayout implements Live: a 3D ring of apps spun with the thumb
 - AlbumVault extends FrameLayout implements Live: free, legal albums to play and download
 - PowerSheet extends FrameLayout implements Live: wireless debugging and access
+- SystemSheet extends FrameLayout implements Live: Sith Settings, the phone's settings in our look

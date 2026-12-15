@@ -104,6 +104,7 @@ public class MainActivity extends Activity implements Host {
             case "library": show(new AppLibrary(this, this), 'b'); break;
             case "search": show(new SearchSheet(this, this), 't'); break;
             case "settings": show(new SettingsSheet(this, this), 'b'); break;
+            case "system": show(new SystemSheet(this, this), 'b'); break;
             case "power": show(new PowerSheet(this, this), 'b'); break;
             case "albums": show(new AlbumVault(this, this), 'b'); break;
             case "holocron": show(new Holocron(this, this), 'b'); break;
@@ -123,6 +124,7 @@ public class MainActivity extends Activity implements Host {
         if (!sheets.isEmpty()) {
             View v = sheets.get(sheets.size() - 1);
             if (v instanceof TermSheet && ((TermSheet) v).back()) return;
+            if (v instanceof SystemSheet && ((SystemSheet) v).back()) return;
             dismiss();
         } else if (pager.editing()) pager.stopEditing(); else pager.goHome();
     }
@@ -137,6 +139,7 @@ public class MainActivity extends Activity implements Host {
     @Override public void toast(String t) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show(); }
     @Override public void launch(App a, View v) {
         if (a == null) return;
+        if (a.pkg.equals("com.android.settings")) { open("system"); return; } // ours; its last row opens Android's
         Bundle o = v == null ? null : ActivityOptions.makeClipRevealAnimation(v, 0, 0, v.getWidth(), v.getHeight()).toBundle();
         try {
             startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.component())
