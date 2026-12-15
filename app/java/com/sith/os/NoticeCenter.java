@@ -307,7 +307,7 @@ final class NoticeCenter extends FrameLayout implements Live {
         List<App> all = host.apps();
         if (all == null) return;
         for (App a : all) {
-            if (a != null && a.pkg != null && !appsByPkg.containsKey(a.pkg)) {
+            if (a != null && a.pkg != null && !a.ours() && !appsByPkg.containsKey(a.pkg)) {
                 appsByPkg.put(a.pkg, a);
             }
         }

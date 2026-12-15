@@ -30,7 +30,8 @@ final class Linux {
     private static final String[][] CHIPS = {{"arm64", "arm64", "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"}, {"arm", "armhf", "4fcee4d278f1c5232e085a021a85e4c6cef3853557a88d98ff380b5e5d5841bb"}, {"x86_64", "amd64", "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"}};
     private static FileObserver door;
 
-    static File home(Context c) { return new File(c.getFilesDir(), "linux"); }
+    /** By its real name: Android calls it /data/user/0 and /data/data, and proot's stand-ins for hard links only work under one. */
+    static File home(Context c) { File f = new File(c.getFilesDir(), "linux"); try { return f.getCanonicalFile(); } catch (IOException e) { return f; } }
     static File root(Context c) { return new File(home(c), "root"); }
     static boolean installed(Context c) { return new File(root(c), MARK).isFile(); }
 
@@ -107,7 +108,8 @@ final class Linux {
             if (stub && Files.isSymbolicLink(f.toPath())) continue; // the real one is installed
             copy(c, "linux/bin/" + n, f); f.setExecutable(true, false);
         }
-        copy(c, "linux/profile.sh", new File(r, "etc/profile.d/sith.sh")); put(stamp, v, false);
+        copy(c, "linux/profile.sh", new File(r, "etc/profile.d/sith.sh"));
+        File rc = new File(r, "root/.bashrc"); String now = get(rc); if (!now.contains("# sith prompt")) put(rc, now + "\nPS1='\\[\\e[38;5;197m\\]sith\\[\\e[0m\\] \\w \\$ ' # sith prompt\n", false); put(stamp, v, false);
     }
     /** What Linux asks of the phone: a file in /run/sith holding a web link, or a request to pick a file. */
     private static void knock(final Context c, File r) {
@@ -141,9 +143,16 @@ final class Linux {
         if (new File("/storage/emulated/0").canRead()) { a.add("-b"); a.add("/storage/emulated/0:/sdcard"); }
         a.addAll(Arrays.asList("-w", "/root", "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LOGNAME=root", "SHELL=/bin/bash", "LANG=C.UTF-8", "TERM=xterm-256color", "COLORTERM=truecolor", "TZ=" + TimeZone.getDefault().getID(), "TMPDIR=/tmp", "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"));
         if (command == null || command.trim().isEmpty()) a.addAll(Arrays.asList("/bin/bash", "-l")); else a.addAll(Arrays.asList("/bin/bash", "-c", "bash -lc \"$1\"; exec bash -l", "--", command.trim()));
-        ProcessBuilder b = new ProcessBuilder(a); b.directory(h); Map<String, String> e = b.environment(); e.remove("LD_PRELOAD");
+        groups(r); ProcessBuilder b = new ProcessBuilder(a); b.directory(h); Map<String, String> e = b.environment(); e.remove("LD_PRELOAD");
         e.put("LD_LIBRARY_PATH", lib.getPath()); e.put("PROOT_LOADER", new File(lib, "libproot-loader.so").getPath()); e.put("PROOT_TMP_DIR", tmp.getPath()); e.put("PROOT_L2S_DIR", new File(r, "var/lib/proot/l2s").getPath());
         b.redirectError(new File(h, "error.txt")); return b.start();
+    }
+    /** Gives Android's group numbers names, or every shell starts with complaints about them. */
+    private static void groups(File r) {
+        File f = new File(r, "etc/group"); String have = get(f); if (have.isEmpty()) return; StringBuilder add = new StringBuilder();
+        for (String l : get(new File("/proc/self/status")).split("\n")) if (l.startsWith("Groups:")) for (String g : l.substring(7).trim().split("\\s+")) if (!g.isEmpty() && !have.contains(":" + g + ":")) add.append("android_").append(g).append(":x:").append(g).append(":\n");
+        String me = "" + android.os.Process.myUid(); if (!have.contains(":" + me + ":")) add.append("android_").append(me).append(":x:").append(me).append(":\n");
+        if (add.length() > 0) try (FileOutputStream o = new FileOutputStream(f, true)) { o.write(add.toString().getBytes(StandardCharsets.UTF_8)); } catch (IOException ignored) {}
     }
     private static String cpus() { StringBuilder s = new StringBuilder(); for (int i = 0; i < Runtime.getRuntime().availableProcessors(); i++) s.append("cpu").append(i).append(" 10 0 10 10000 0 0 0 0 0 0\n"); return s.toString(); }
     static String lastError(Context c) { String s = get(new File(home(c), "error.txt")).trim(); return s.length() > 300 ? s.substring(s.length() - 300) : s; }

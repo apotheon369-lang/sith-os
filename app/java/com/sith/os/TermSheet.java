@@ -147,7 +147,7 @@ final class TermSheet extends FrameLayout implements Live {
         stage.setBackgroundColor(T.VOID);
         body.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        termView = new TermView(c);
+        termView = new TermView(c); termView.setPadding(T.dp(8), T.dp(4), T.dp(8), 0);
         stage.addView(termView, new FrameLayout.LayoutParams(-1, -1));
 
         emptyHint = buildEmptyHint();

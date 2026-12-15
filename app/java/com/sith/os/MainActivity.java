@@ -145,6 +145,7 @@ public class MainActivity extends Activity implements Host {
             case "power": show(new PowerSheet(this, this), 'b'); break;
             case "albums": show(new AlbumVault(this, this), 'b'); break;
             case "more": start(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://apotheon369-lang.github.io/sith-os/#apps"))); break;
+            case "kylo": show(new KyloSheet(this, this), 'b'); break;
             case "synthia": show(new SynthiaSheet(this, this), 'b'); break;
             case "holocron": show(new Holocron(this, this), 'b'); break;
             case "tesseract": show(new Tesseract(this, this), 'f'); break;
@@ -164,6 +165,7 @@ public class MainActivity extends Activity implements Host {
         if (!sheets.isEmpty()) {
             View v = sheets.get(sheets.size() - 1);
             if (v instanceof TermSheet && ((TermSheet) v).back()) return;
+            if (v instanceof KyloSheet && ((KyloSheet) v).back()) return;
             if (v instanceof SynthiaSheet && ((SynthiaSheet) v).back()) return;
             if (v instanceof SystemSheet && ((SystemSheet) v).back()) return;
             dismiss();

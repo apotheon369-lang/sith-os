@@ -10,7 +10,7 @@ ATTR = {  # android.R.attr ids (from android.jar)
     "drawable": 0x01010199, "minSdkVersion": 0x0101020c, "versionCode": 0x0101021b, "versionName": 0x0101021c,
     "windowSoftInputMode": 0x0101022b, "targetSdkVersion": 0x01010270, "allowBackup": 0x01010280,
     "hardwareAccelerated": 0x010102d3, "roundIcon": 0x0101052c, "requestLegacyExternalStorage": 0x01010603,
-    "permission": 0x01010006, "value": 0x01010024, "foregroundServiceType": 0x01010599, "mimeType": 0x01010026, "usesCleartextTraffic": 0x010104ec, "extractNativeLibs": 0x010104ea, "maxSdkVersion": 0x01010271, "required": 0x0101028e,
+    "permission": 0x01010006, "value": 0x01010024, "foregroundServiceType": 0x01010599, "mimeType": 0x01010026, "usesCleartextTraffic": 0x010104ec, "extractNativeLibs": 0x010104ea, "maxSdkVersion": 0x01010271, "authorities": 0x01010018, "multiprocess": 0x01010013, "enabled": 0x0101000e, "required": 0x0101028e,
 }
 T_REF, T_STR, T_DEC, T_HEX, T_BOOL = 0x01, 0x03, 0x10, 0x11, 0x12
 
@@ -160,6 +160,7 @@ def main(out):
     manifest = ("manifest", [("package", T_STR, pkg), ("versionCode", T_DEC, int(os.environ.get("VCODE", "1"))), ("versionName", T_STR, os.environ.get("VNAME", "1.0"))], [
         ("uses-sdk", [("minSdkVersion", T_DEC, 26), ("targetSdkVersion", T_DEC, 34)], []),
         *[("uses-permission", [("name", T_STR, p)], []) for p in perms],
+        ("uses-permission", [("name", T_STR, "moe.shizuku.manager.permission.API_V23")], []),
         ("uses-permission", [("name", T_STR, P + "WRITE_EXTERNAL_STORAGE"), ("maxSdkVersion", T_DEC, 28)], []),
         # permissions imply hardware; without these lines tablets and phones that lack it are turned away
         *[("uses-feature", [("name", T_STR, "android.hardware." + f), ("required", T_BOOL, False)], []) for f in ("telephony", "bluetooth", "wifi", "touchscreen", "screen.portrait", "camera", "camera.flash", "location")],
@@ -178,6 +179,8 @@ def main(out):
                  ("meta-data", [("name", T_STR, "android.accessibilityservice"), ("resource", T_REF, 0x7F010004)], [])]),
             ("service", [("name", T_STR, pkg + ".LinuxService"), ("exported", T_BOOL, False), ("foregroundServiceType", T_HEX, 0x40000000)],
                 [("property", [("name", T_STR, "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"), ("value", T_STR, "Keeps the terminal the user opened running")], [])]),
+            ("provider", [("name", T_STR, "rikka.shizuku.ShizukuProvider"), ("authorities", T_STR, pkg + ".shizuku"), ("exported", T_BOOL, True), ("enabled", T_BOOL, True), ("multiprocess", T_BOOL, False), ("permission", T_STR, P + "INTERACT_ACROSS_USERS_FULL")], []),
+            ("meta-data", [("name", T_STR, "moe.shizuku.client.V3_SUPPORT"), ("value", T_BOOL, True)], []),
             ("receiver", [("name", T_STR, pkg + ".LinkReceiver"), ("exported", T_BOOL, True), ("permission", T_STR, P + "DUMP")], []),
         ]),
     ])

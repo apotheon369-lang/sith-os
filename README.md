@@ -6,6 +6,7 @@ A crimson home screen for Android with a beat studio and its own Linux terminal.
 
 - **Synthia**, a beat studio: drum grid, piano roll, 24 scales, 68 chord progressions, song timeline, parametric EQ and effects, sampler, WAV export. Every sound is synthesized in `SynthCore.java`.
 - **Linux without root**: `Linux.java` downloads Ubuntu Base 24.04, checks it, and runs it with PRoot. `native/sithpty.c` gives every tab a terminal of its own. Claude Code, Codex and Antigravity install on first use.
+- **Kylo**, a debloater: removes built-in apps for this user through Shizuku and restores them, with the Universal Android Debloater list (GPL-3.0) for advice.
 - **Sith Forge**: 20 themes and 100 fonts. **Album vault**: free, legal albums from the Internet Archive.
 
 ## The other Sith apps
@@ -18,7 +19,7 @@ A crimson home screen for Android with a beat studio and its own Linux terminal.
 Needs JDK 17, python-pillow, librsvg and `~/android-sdk/{android-34/android.jar, android-14/lib/d8.jar, android-14/lib/apksigner.jar}`. Works on an arm64 phone.
 
 ```
-VCODE=23 VNAME=0.23 ./build.sh     # dist/SITH-OS.apk
+VCODE=25 VNAME=0.25 ./build.sh     # dist/SITH-OS.apk
 native/build.sh                    # the terminal helper, with clang and lld
 python3 docs/make.py               # the website
 ```

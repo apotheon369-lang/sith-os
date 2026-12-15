@@ -251,7 +251,7 @@ final class PowerSheet extends FrameLayout implements Live {
         row2.addView(toolTile(c, "info", "Phone report", "sith-bridge report",
                 () -> h.terminal("Phone report", "sith-bridge report")), gridCellLp(false));
 
-        View linuxBtn = toolWideButton(c, "terminal", "Linux root shell", "Arch Linux terminal", true,
+        View linuxBtn = toolWideButton(c, "terminal", "Linux root shell", "Sith Linux terminal", true,
                 () -> h.terminal("Linux root shell", ""));
         LinearLayout.LayoutParams linuxLp = matchWrap();
         linuxLp.topMargin = T.dp(8);
@@ -485,6 +485,7 @@ final class PowerSheet extends FrameLayout implements Live {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.TOP);
+        row.setBaselineAligned(false); // or a second line is cut off
 
         TextView badge = T.text(c, num, 12, T.INK);
         badge.setGravity(Gravity.CENTER);

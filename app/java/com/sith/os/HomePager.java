@@ -229,6 +229,7 @@ final class HomePager extends FrameLayout implements Live {
 
         this.clockWidget = new ClockWidget(c, h);
         this.vitalsWidget = new VitalsWidget(c, h);
+        clockWidget.setDefaultFocusHighlightEnabled(false); vitalsWidget.setDefaultFocusHighlightEnabled(false);
 
         this.spareGrid = new PageGrid(c, 1);
         spareGrid.setVisibility(INVISIBLE);
