@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""sith-loop: sends music to Synthia.   sith-loop [--check] [--pattern A-H] FILE.json   or - to read it from a pipe
+Drums, 16 characters a bar, up to 4 bars:  . silent   1-9 quiet to loud   r t q  a roll of 2 3 4
+  {"name":"Night","bpm":140,"swing":0.1,"kit":1,"kick":"9.....7...8.....","snare":"........9.......","hat":"7.5.7.5.7.5.7.rt"}
+  parts: kick snare clap hat open perc 808 fx
+Harmony:  "key":"A harmonic minor"  "chords":"i bVI iv V7"  "feel":0-3 (held, bouncing, with bass, with bass and pad)
+Notes:    "bass" "lead" "keys" "pad":  [[step 0-63, midi 21-108, length in steps, loudness 1-127], ...]
+It replaces the parts it names in one pattern. Undo in Synthia brings the old ones back. --check only looks for faults."""
+import json, os, re, sys
+PARTS = "kick snare clap hat open perc 808 fx".split(); LINES = "bass lead keys pad".split(); NOTES = "C C# D Eb E F F# G Ab A Bb B".split()
+SCALES = ["major", "minor", "harmonic minor", "melodic minor", "dorian", "phrygian", "lydian", "mixolydian", "locrian", "blues", "major blues", "minor pentatonic", "major pentatonic", "phrygian dominant", "hungarian minor", "double harmonic", "neapolitan minor", "lydian dominant", "altered", "bebop", "hirajoshi", "whole tone", "diminished", "chromatic"]
+CHORD = re.compile(r"[b#]?(?:(?:VII|VI|IV|V|III|II|I)(?:|m|dim|aug|7|maj7|m7|m7b5|dim7|sus2|sus4|6|m6|9|maj9|m9|add9|madd9|m\(maj7\)|7#9|7b9|5|11|13)|(?:vii|vi|iv|v|iii|ii|i)(?:|m|dim|aug|7|maj7|m7|m7b5|dim7|sus2|sus4|6|m6|9|maj9|m9|add9|madd9|m\(maj7\)|7#9|7b9|5|11|13))")
+def num(x): return isinstance(x, (int, float)) and not isinstance(x, bool)
+def faults(o):
+    if not isinstance(o, dict): return ["it must be one JSON object"]
+    e = [f"unknown key {k!r}" for k in o if k not in PARTS + LINES + "name bpm swing kit key chords feel bars pattern".split()]
+    for k, lo, hi in (("bpm", 40, 240), ("swing", 0, .6), ("kit", 0, 11), ("feel", 0, 3)):
+        if k in o and not (num(o[k]) and lo <= o[k] <= hi): e.append(f"{k} must be a number from {lo} to {hi}")
+    if "bars" in o and o["bars"] not in (1, 2, 4): e.append("bars must be 1, 2 or 4")
+    if "pattern" in o and not (isinstance(o["pattern"], str) and re.fullmatch("[A-Ha-h]", o["pattern"])): e.append("pattern is one letter, A to H")
+    for k in PARTS:
+        if k not in o: continue
+        s = re.sub(r"[\s|]", "", o[k]) if isinstance(o[k], str) else None
+        if s is None or re.search(r"[^.1-9xXrtq]", s): e.append(f"{k} may hold only . 1-9 r t q")
+        elif len(s) not in (0, 16, 32, 64): e.append(f"{k} has {len(s)} steps; it needs 16, 32 or 64")
+    if "key" in o:
+        k = str(o["key"]).split(None, 1)
+        if not k or k[0].lower() not in [n.lower() for n in NOTES]: e.append("key starts with one of " + " ".join(NOTES))
+        elif len(k) > 1 and k[1].lower() not in SCALES: e.append("no scale " + repr(k[1]) + "; there are: " + ", ".join(SCALES))
+    if "chords" in o:
+        c = str(o["chords"]).split(); e += [f"chord {x!r} isn't understood; write i iv V7 bVImaj7 iim7b5" for x in c if not CHORD.fullmatch(x)]
+        if len(c) > 16: e.append("at most 16 chords")
+    for k in LINES:
+        if k not in o: continue
+        if not isinstance(o[k], list): e.append(f"{k} is a list of [step, midi, length, loudness]"); continue
+        if len(o[k]) > 64: e.append(f"{k} has more than 64 notes")
+        seen = set()
+        for n in o[k]:
+            if not (isinstance(n, list) and 2 <= len(n) <= 4 and all(isinstance(x, int) and not isinstance(x, bool) for x in n)): e.append(f"{k}: {n} must be 2 to 4 whole numbers"); continue
+            if not 0 <= n[0] <= 63: e.append(f"{k}: step {n[0]} isn't 0 to 63")
+            if not 21 <= n[1] <= 108: e.append(f"{k}: note {n[1]} isn't 21 to 108")
+            if n[0] in seen: e.append(f"{k}: two notes on step {n[0]}; a track plays one at a time, use chords")
+            seen.add(n[0])
+    if not e and not (o.get("chords") or any(o.get(k) for k in LINES) or any(re.search("[1-9xXrtq]", o.get(k, "")) for k in PARTS)): e.append("there's no music in it")
+    return e
+def main():
+    a = sys.argv[1:]; check = "--check" in a; a = [x for x in a if x != "--check"]; pat = None
+    if "--pattern" in a: i = a.index("--pattern"); pat = a[i + 1] if i + 1 < len(a) else ""; del a[i:i + 2]
+    if len(a) != 1 or a[0] in ("-h", "--help"): print(__doc__); return 0 if a[:1] in (["-h"], ["--help"]) else 2
+    try: o = json.loads(sys.stdin.read() if a[0] == "-" else open(a[0]).read())
+    except (OSError, ValueError) as x: print("Not readable as JSON:", x); return 1
+    if pat is not None and isinstance(o, dict): o["pattern"] = pat
+    e = faults(o)
+    if e: print("\n".join("FAULT " + x for x in e)); return 1
+    if check: print("ok"); return 0
+    if not os.path.isdir("/run/sith"): print("ok, but Synthia only listens inside Sith OS's own Linux"); return 3
+    with open("/run/sith/.open", "w") as f: f.write("loop:" + json.dumps(o))
+    os.replace("/run/sith/.open", "/run/sith/open"); print("Sent to Synthia"); return 0
+sys.exit(main())

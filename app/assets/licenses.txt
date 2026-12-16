@@ -18,10 +18,6 @@ GNU General Public License, version 3
 Source: https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation
 (descriptions shortened; see app/assets/debloat.tsv)
 
-Shizuku API, by RikkaApps
-Apache License 2.0 / MIT License
-Source: https://github.com/RikkaApps/Shizuku-API
-
 Ubuntu Base 24.04, by Canonical and the Ubuntu and Debian communities
 Downloaded from ubuntu.com on first use. Each package's license is in /usr/share/doc inside Linux.
 

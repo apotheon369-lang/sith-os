@@ -2,7 +2,7 @@
 Listens on 127.0.0.1 only and needs a token the app got from Linux over adb.
 Actions: freeze (pm disable-user), thaw (pm enable), remove (pm uninstall -k --user 0: the APK stays on the
 system partition) and restore (cmd package install-existing). Every action can be undone; a journal is kept."""
-import glob, json, os, re, secrets, shlex, subprocess, sys, threading, time
+import glob, json, os, re, secrets, shlex, shutil, signal, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("SITH_PORT", "7717"))
@@ -16,17 +16,17 @@ FORGE = os.path.join(CONF, "forge.json")
 DEFAULT_FORGE = [
     {"id": "shot", "name": "Screenshot", "glyph": "◎", "cmd": "sith-bridge shot"},
     {"id": "rec", "name": "Record 30s", "glyph": "●", "cmd": "sith-bridge rec 30"},
-    {"id": "shizuku", "name": "Shizuku", "glyph": "⚡", "cmd": "sith-bridge shizuku"},
+    {"id": "revan", "name": "Revan", "glyph": "⚡", "cmd": "sith-revan start"},
     {"id": "notes", "name": "Back up notes", "glyph": "▣", "cmd": "sith-bridge backup-notes"},
     {"id": "git", "name": "Push to GitHub", "glyph": "⇪", "cmd": "sith-bridge sync"},
     {"id": "report", "name": "Phone report", "glyph": "≋", "cmd": "sith-bridge report"},
     {"id": "build", "name": "Rebuild Panels", "glyph": "⚒", "cmd": "cd ~/sith-panels && ./build.sh && sith-bridge install dist/SITH-PANELS.apk"},
-    {"id": "update", "name": "Update Linux", "glyph": "↻", "cmd": "pacman -Syu --noconfirm"},
+    {"id": "update", "name": "Update Linux", "glyph": "↻", "cmd": "apt-get update && apt-get upgrade -y"},
 ]
 JOBS, JOBS_LOCK = {}, threading.Lock()
 PKG_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
 # never touch these, whatever the app asks
-NEVER = {APP, MUSIC, "com.sith.sanctum", "dev.omalauncher", "dev.redline.keyboard", "moe.shizuku.privileged.api",
+NEVER = {APP, MUSIC, "com.sith.sanctum", "dev.omalauncher", "dev.redline.keyboard", "com.sith.os",
          "android", "com.android.systemui", "com.android.settings", "com.android.phone", "com.android.shell",
          "com.google.android.webview", "com.android.webview", "com.google.android.permissioncontroller",
          "com.google.android.packageinstaller", "com.android.providers.settings", "com.google.android.networkstack",
@@ -35,6 +35,12 @@ NEVER = {APP, MUSIC, "com.sith.sanctum", "dev.omalauncher", "dev.redline.keyboar
 
 R, N = "\033[38;5;197m", "\033[0m"
 def say(*a): print(f"{R}◆{N}", *a, flush=True)
+
+
+def notify(title, text):
+    """a phone notification when omalauncher is there; never a reason to stop"""
+    try: subprocess.run(["omalauncher", "notify", title, text], capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError): pass
 
 
 def token():
@@ -107,10 +113,24 @@ def act(kind, names):
 def forge_load():
     try:
         b = json.load(open(FORGE))
-        if isinstance(b, list): return b
+        if isinstance(b, list): return with_ids(b)
     except Exception:
         pass
     return DEFAULT_FORGE
+
+
+def with_ids(buttons):
+    """hand-written buttons may have only a name and a cmd: give those a steady id made from the name"""
+    good = [dict(b) for b in buttons if isinstance(b, dict) and str(b.get("cmd", "")).strip()]
+    used = {b["id"] for b in good if isinstance(b.get("id"), str) and b["id"]}
+    for b in good:
+        b["name"] = str(b.get("name") or "Button")
+        if isinstance(b.get("id"), str) and b["id"]: continue
+        base = re.sub(r"[^a-z0-9]+", "-", b["name"].lower()).strip("-")[:20] or "button"
+        n, i = base, 2
+        while n in used: n, i = f"{base}-{i}", i + 1
+        b["id"] = n; used.add(n)
+    return good
 
 
 def forge_save(buttons):
@@ -134,8 +154,11 @@ def start_job(name, cmd, timeout=900, kind="forge"):
     def go():
         try:
             p = subprocess.Popen(["bash", "-lc", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                 cwd=os.path.expanduser("~"), env={**os.environ, "TERM": "dumb", "NO_COLOR": "1"})
-            killer = threading.Timer(timeout, p.kill); killer.start()
+                                 start_new_session=True, cwd=os.path.expanduser("~"), env={**os.environ, "TERM": "dumb", "NO_COLOR": "1"})
+            def kill():  # the whole group, so nothing the job started lives on
+                try: os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+            killer = threading.Timer(timeout, kill); killer.daemon = True; killer.start()
             for line in p.stdout:
                 line = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", line)
                 job["out"] = (job["out"] + line)[-65536:]
@@ -147,10 +170,9 @@ def start_job(name, cmd, timeout=900, kind="forge"):
         if kind == "rip":
             saved = re.findall(r"◆ saved (.+)", job["out"])
             title = os.path.basename(saved[-1]).rsplit(".", 1)[0] if saved else name
-            subprocess.run(["omalauncher", "notify", "Sith Music: " + ("ripped" if job["state"] == "done" else "rip failed"),
-                            title if saved else job["out"].strip()[-120:]], capture_output=True)
+            notify("Sith Music: " + ("ripped" if job["state"] == "done" else "rip failed"), title if saved else job["out"].strip()[-120:])
         elif time.time() - job["t0"] > 15:
-            subprocess.run(["omalauncher", "notify", f"Forge: {name} {job['state']}", job["out"].strip()[-120:]], capture_output=True)
+            notify(f"Forge: {name} {job['state']}", job["out"].strip()[-120:])
     threading.Thread(target=go, daemon=True).start()
     return jid
 
@@ -162,6 +184,8 @@ def rip(text, folder=None):
     url = m.group(0)
     folder = re.sub(r"[^\w .()&+-/]", "", str(folder or "Documents/Music")).replace("..", "").strip("/ ")[:120] or "Documents/Music"
     say(f"rip: {url} -> {folder}")
+    if not shutil.which("sith-rip"):
+        return start_job(url, "echo \"sith-rip isn't installed in this Linux, so links can't be turned into MP3s\"; exit 127", kind="rip")
     return start_job(url, "sith-rip " + shlex.quote(url) + " " + shlex.quote(folder), timeout=1800, kind="rip")
 
 
@@ -259,13 +283,14 @@ def keeper(connect_cmd):
             pass
         d = device()
         if not d:
-            subprocess.run(connect_cmd, capture_output=True, timeout=120)
+            try: subprocess.run(connect_cmd, capture_output=True, timeout=120)
+            except (OSError, subprocess.SubprocessError) as e: say(f"couldn't connect, trying again: {e}")
             d = device()
         if d and d != was:
             say(f"bridge up: {d}")
             say("app keyed" if push_token() else "couldn't reach the app (is Sith Panels installed?)")
             music_keyed = False
-            subprocess.run(["omalauncher", "notify", "Sith bridge online", "Purge and Linux powers are live"], capture_output=True)
+            notify("Sith bridge online", "Purge and Linux powers are live")
         if d and not music_keyed and time.time() - music_try > 30:
             music_try = time.time()
             music_keyed = push_token(MUSIC)

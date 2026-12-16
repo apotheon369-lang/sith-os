@@ -29,6 +29,8 @@ final class Linux {
     /** Chip as the app's library folder names it, as Ubuntu names it, and the checksum of its archive. */
     private static final String[][] CHIPS = {{"arm64", "arm64", "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"}, {"arm", "armhf", "4fcee4d278f1c5232e085a021a85e4c6cef3853557a88d98ff380b5e5d5841bb"}, {"x86_64", "amd64", "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"}};
     private static FileObserver door;
+    /** Music sent from Linux by sith-loop, until Synthia takes it. */
+    static volatile String loop;
 
     /** By its real name: Android calls it /data/user/0 and /data/data, and proot's stand-ins for hard links only work under one. */
     static File home(Context c) { File f = new File(c.getFilesDir(), "linux"); try { return f.getCanonicalFile(); } catch (IOException e) { return f; } }
@@ -48,7 +50,11 @@ final class Linux {
             put(new File(fresh, MARK), "ubuntu 24.04.5\n", false);
             wipe(root); if (!fresh.renameTo(root)) throw new IOException("Linux couldn't be put in place");
         }
-        tools(c, root); knock(c, root);
+        tools(c, root); key(c); knock(c, root); DeathStar.changed(c);
+    }
+    /** What Sith OS and Revan know each other by. Made once, kept in the app's own folder, shown to Linux as /run/sith/revan.key. */
+    static synchronized byte[] key(Context c) {
+        File f = new File(home(c), "run/revan.key"); byte[] k = Revan.hex(get(f)); if (k != null && k.length == 32) return k; k = new byte[32]; new java.security.SecureRandom().nextBytes(k); StringBuilder s = new StringBuilder(); for (byte b : k) s.append(String.format("%02x", b)); try { put(f, s.toString(), false); } catch (IOException ignored) {} return k;
     }
     /** Makes the next start unpack Linux again. The home folder stays. */
     static synchronized void reset(Context c) { new File(root(c), MARK).delete(); }
@@ -108,6 +114,7 @@ final class Linux {
             if (stub && Files.isSymbolicLink(f.toPath())) continue; // the real one is installed
             copy(c, "linux/bin/" + n, f); f.setExecutable(true, false);
         }
+        File sk = new File(r, "usr/local/share/sith/skills"); wipe(sk); tree(c, "linux/skills", sk);
         copy(c, "linux/profile.sh", new File(r, "etc/profile.d/sith.sh"));
         File rc = new File(r, "root/.bashrc"); String now = get(rc); if (!now.contains("# sith prompt")) put(rc, now + "\nPS1='\\[\\e[38;5;197m\\]sith\\[\\e[0m\\] \\w \\$ ' # sith prompt\n", false); put(stamp, v, false);
     }
@@ -118,6 +125,7 @@ final class Linux {
             if (!"open".equals(n)) return; File f = new File(d, "open"); final String s = get(f); f.delete();
             main.post(() -> { try {
                 if (s.startsWith("import:")) app.startActivity(new Intent(app, MainActivity.class).putExtra("pick", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                else if (s.startsWith("loop:") && s.length() < 64000) { loop = s.substring(5); app.startActivity(new Intent(app, MainActivity.class).putExtra("open", "synthia").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
                 else if (s.startsWith("https://") || s.startsWith("http://")) app.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(s)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (RuntimeException ignored) {} });
         } };
@@ -131,7 +139,13 @@ final class Linux {
     }
 
     /** A shell on a terminal of its own, speaking TermClient's frames. */
-    static Process start(Context c, String command, int cols, int rows) throws IOException {
+    static Process start(Context c, String command, int cols, int rows) throws IOException { return launch(c, command, cols, rows, null); }
+    /** Runs a login shell line without a terminal, its words in $1, $2 and so on, so nothing the user typed is read as a command. */
+    static Process quiet(Context c, String line, String... words) throws IOException { List<String> a = new ArrayList<>(Arrays.asList("/bin/bash", "-lc", line, "sith")); a.addAll(Arrays.asList(words)); return launch(c, null, 0, 0, a); }
+    /** A program has been installed into the home folder. */
+    static boolean has(Context c, String program) { return Files.exists(new File(root(c), "root/.local/bin/" + program).toPath(), LinkOption.NOFOLLOW_LINKS); }
+    static boolean ready(Context c) { return installed(c) && new File(root(c), "var/lib/sith/ready").isFile(); }
+    private static Process launch(Context c, String command, int cols, int rows, List<String> plain) throws IOException {
         File lib = new File(c.getApplicationInfo().nativeLibraryDir), h = home(c), r = root(c), tmp = new File(h, "tmp"), proc = new File(h, "proc"); tmp.mkdirs(); proc.mkdirs();
         File pty = new File(lib, "libsithpty.so"), proot = new File(lib, "libproot.so"); if (!pty.canExecute() || !proot.canExecute()) throw new IOException("This phone didn't unpack the Linux parts of Sith OS");
         List<String> a = new ArrayList<>(Arrays.asList(pty.getPath(), "" + cols, "" + rows, proot.getPath(), "--kill-on-exit", "--link2symlink", "-0", "-r", r.getPath(), "-b", "/dev", "-b", "/proc", "-b", "/sys"));
@@ -142,10 +156,10 @@ final class Linux {
         a.addAll(Arrays.asList("-b", tmp.getPath() + ":/tmp", "-b", tmp.getPath() + ":/dev/shm", "-b", new File(h, "run").getPath() + ":/run/sith"));
         if (new File("/storage/emulated/0").canRead()) { a.add("-b"); a.add("/storage/emulated/0:/sdcard"); }
         a.addAll(Arrays.asList("-w", "/root", "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LOGNAME=root", "SHELL=/bin/bash", "LANG=C.UTF-8", "TERM=xterm-256color", "COLORTERM=truecolor", "TZ=" + TimeZone.getDefault().getID(), "TMPDIR=/tmp", "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"));
-        if (command == null || command.trim().isEmpty()) a.addAll(Arrays.asList("/bin/bash", "-l")); else a.addAll(Arrays.asList("/bin/bash", "-c", "bash -lc \"$1\"; exec bash -l", "--", command.trim()));
+        if (plain != null) { a.subList(0, 3).clear(); a.addAll(plain); } else if (command == null || command.trim().isEmpty()) a.addAll(Arrays.asList("/bin/bash", "-l")); else a.addAll(Arrays.asList("/bin/bash", "-c", "bash -lc \"$1\"; exec bash -l", "--", command.trim()));
         groups(r); ProcessBuilder b = new ProcessBuilder(a); b.directory(h); Map<String, String> e = b.environment(); e.remove("LD_PRELOAD");
         e.put("LD_LIBRARY_PATH", lib.getPath()); e.put("PROOT_LOADER", new File(lib, "libproot-loader.so").getPath()); e.put("PROOT_TMP_DIR", tmp.getPath()); e.put("PROOT_L2S_DIR", new File(r, "var/lib/proot/l2s").getPath());
-        b.redirectError(new File(h, "error.txt")); return b.start();
+        b.redirectError(new File(h, plain == null ? "error.txt" : "quiet.txt")); if (plain != null) b.redirectInput(new File("/dev/null")); return b.start();
     }
     /** Gives Android's group numbers names, or every shell starts with complaints about them. */
     private static void groups(File r) {
@@ -155,8 +169,11 @@ final class Linux {
         if (add.length() > 0) try (FileOutputStream o = new FileOutputStream(f, true)) { o.write(add.toString().getBytes(StandardCharsets.UTF_8)); } catch (IOException ignored) {}
     }
     private static String cpus() { StringBuilder s = new StringBuilder(); for (int i = 0; i < Runtime.getRuntime().availableProcessors(); i++) s.append("cpu").append(i).append(" 10 0 10 10000 0 0 0 0 0 0\n"); return s.toString(); }
+    static String quietError(Context c) { String s = get(new File(home(c), "quiet.txt")).trim(); return s.length() > 600 ? s.substring(s.length() - 600) : s; }
     static String lastError(Context c) { String s = get(new File(home(c), "error.txt")).trim(); return s.length() > 300 ? s.substring(s.length() - 300) : s; }
 
+    /** A folder of the app's files, with what is in it. */
+    private static void tree(Context c, String asset, File to) throws IOException { String[] l = c.getAssets().list(asset); if (l == null || l.length == 0) { copy(c, asset, to); return; } for (String n : l) tree(c, asset + "/" + n, new File(to, n)); }
     private static void copy(Context c, String asset, File to) throws IOException { to.getParentFile().mkdirs(); File t = new File(to.getPath() + ".new"); try (InputStream in = c.getAssets().open(asset); OutputStream o = new FileOutputStream(t)) { byte[] b = new byte[1 << 15]; for (int k; (k = in.read(b)) > 0; ) o.write(b, 0, k); } if (!t.renameTo(to)) throw new IOException("Linux's tools couldn't be written"); }
     private static void put(File f, String s, boolean run) throws IOException { f.getParentFile().mkdirs(); Files.deleteIfExists(f.toPath()); try (FileOutputStream o = new FileOutputStream(f)) { o.write(s.getBytes(StandardCharsets.UTF_8)); } if (run) f.setExecutable(true, false); }
     private static String get(File f) { try { return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); } catch (IOException e) { return ""; } }

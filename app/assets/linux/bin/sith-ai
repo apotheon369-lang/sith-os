@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""sith-ai: a free AI that runs on this phone, without internet or an account.
+  sith-ai setup [MODEL|FILE.gguf]         installs Ollama and the best model for this phone's memory
+  sith-ai ask [options] "question"        one answer        -s SKILL  teach it a skill first (again for more)
+  sith-ai chat [-s SKILL]                 a conversation    --full    the skill's whole text, not its short form
+  sith-ai widget "what it shows"          makes a widget, checks it and repairs it until it is valid
+  sith-ai loop "a drum loop"              makes a loop and sends it to Synthia
+  sith-ai skills | model [NAME] | speed | stop
+  ask --best drafts, judges its own answer and writes it again: slower and better. --think N for N rounds."""
+import argparse, json, os, re, shutil, subprocess, sys, time, urllib.error, urllib.request
+H = os.path.expanduser("~"); C = f"{H}/.config/sith"; URL = "http://127.0.0.1:11434"; SK = os.environ.get("SITH_SKILLS", "/usr/local/share/sith/skills")
+LFM = ("lfm2.5-1.2b", "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf", "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1")
+PKG = {"aarch64": ("linux-aarch64/ollama-0.40.22-cpu_ha6047a2_0.conda", "d9e790eb4776d0958c08aeeecf85f6d5e169b8756c787cb1a3a906db38cd0572")}
+
+def memory(k): return int(next(l for l in open("/proc/meminfo") if l.startswith(k + ":")).split()[1]) // 1024
+def say(*a): print(*a, file=sys.stderr, flush=True)
+def api(path, body=None, stream=False, timeout=1800):
+    r = urllib.request.urlopen(urllib.request.Request(URL + path, json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json"}), timeout=timeout)
+    return r if stream else json.load(r)
+def up():
+    try: api("/api/version", timeout=2); return True
+    except OSError: return False
+def room_for_it():
+    """A model that doesn't fit makes Android close other things, this terminal first. Loaded already is fine."""
+    if os.environ.get("SITH_AI_FORCE"): return
+    try:
+        if api("/api/ps", timeout=2).get("models"): return
+    except OSError: pass
+    free = memory("MemAvailable")
+    if free < 1000: sys.exit(f"Only {free} MB of memory is free and the model needs about 1000. Close other apps and tabs, Claude's too, then try again.\nTo try anyway: SITH_AI_FORCE=1 sith-ai …")
+def serve():
+    if up(): return
+    if not shutil.which("ollama"): sys.exit("The local model isn't set up yet. Run: sith-ai setup")
+    e = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434", OLLAMA_NUM_PARALLEL="1", OLLAMA_MAX_LOADED_MODELS="1", OLLAMA_KEEP_ALIVE="40s", OLLAMA_NOPRUNE="1"); os.makedirs(C, exist_ok=True)
+    subprocess.Popen(["ollama", "serve"], env=e, stdin=subprocess.DEVNULL, stdout=open(f"{C}/ollama.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
+    for _ in range(120):
+        if up(): return
+        time.sleep(.25)
+    sys.exit("Ollama didn't start. See ~/.config/sith/ollama.log")
+def model():
+    try: m = open(f"{C}/model").read().strip()
+    except OSError: m = ""
+    return m or sys.exit("No model yet. Run: sith-ai setup")
+def threads():
+    """The fast cores only: on a phone the slow ones hold them up. Measured on 2 + 6 cores: 2 threads write 11 words a second, 6 threads 4."""
+    import glob; f = []
+    for p in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq"):
+        try: f.append(int(open(p).read()))
+        except (OSError, ValueError): pass
+    if not f: f = [int(l.split(":")[1], 16) for l in open("/proc/cpuinfo") if l.startswith("CPU part")]
+    return max(2, min(4, sum(x > .9 * max(f) if max(f) > 1e5 else x == max(f) for x in f))) if f else 2
+def run(messages, fmt=None, show=False, temp=.3, room=700, name=None):
+    room_for_it(); serve(); chars = sum(len(m["content"]) for m in messages); ctx = min(16384, max(2048, (chars // 3 + room + 255) // 256 * 256))
+    b = {"model": name or model(), "messages": messages, "stream": True, "options": {"temperature": temp, "num_ctx": ctx, "num_predict": room, "num_thread": threads(), "repeat_penalty": 1.05}}
+    if fmt: b["format"] = fmt
+    if "qwen3" in b["model"]: b["think"] = False
+    out, last = [], {}
+    try:
+        for l in api("/api/chat", b, True):
+            d = json.loads(l)
+            if d.get("error"): sys.exit("The model stopped: " + d["error"])
+            t = d.get("message", {}).get("content", ""); out.append(t); last = d
+            if show: print(t, end="", flush=True)
+    except urllib.error.HTTPError as x: sys.exit("The model couldn't answer: " + x.read().decode(errors="replace")[:300])
+    if show: print()
+    return "".join(out).strip(), last
+
+# ---- skills
+def skills(): return sorted(d for d in (os.listdir(SK) if os.path.isdir(SK) else []) if os.path.exists(f"{SK}/{d}/SKILL.md"))
+def skill(n, full):
+    n = n if n in skills() or n.startswith("sith-") else "sith-" + n
+    if n not in skills():
+        own = f"{H}/.claude/skills/{n.removeprefix('sith-')}/SKILL.md"
+        if os.path.exists(own): return re.sub(r"^---\n.*?\n---\n", "", open(own).read(), flags=re.S)[:24000]
+        sys.exit(f"No skill called {n}. There are: {', '.join(skills())}")
+    p = f"{SK}/{n}/local.md"
+    if not full and os.path.exists(p): return open(p).read()
+    t = re.sub(r"^---\n.*?\n---\n", "", open(f"{SK}/{n}/SKILL.md").read(), flags=re.S); r = f"{SK}/{n}/references"
+    if full and os.path.isdir(r): t += "".join("\n\n" + open(f"{r}/{f}").read() for f in sorted(os.listdir(r)) if f.endswith(".md"))
+    return t[:36000]
+BASE = "You are the local AI of Sith OS, an Android home screen with a small Ubuntu Linux inside. Be correct, concrete and short. Say so when you don't know."
+def system(names, full): return BASE + "".join(f"\n\n# What you know: {n}\n{skill(n, full)}" for n in names or [])
+
+# ---- making things
+PART = {"anyOf": [{"type": "object", "properties": {k: t}, "required": [k]} for k, t in (("big", {"type": "string"}), ("text", {"type": "string"}), ("row", {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}), ("graph", {"type": "string"}), ("list", {"type": "string"}))]
+    + [{"type": "object", "properties": {"bar": {"type": "string"}, "label": {"type": "string"}}, "required": ["bar", "label"]}]}
+def widget(want, rounds):
+    import importlib.machinery, importlib.util
+    f = shutil.which("sith-widget") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "sith-widget"); l = importlib.machinery.SourceFileLoader("sw", f); s = importlib.util.spec_from_loader("sw", l); w = importlib.util.module_from_spec(s); sys.dont_write_bytecode = True; l.exec_module(w)
+    fmt = {"type": "object", "properties": {"file": {"type": "string"}, "title": {"type": "string"}, "icon": {"type": "string", "enum": w.ICONS}, "every": {"type": "integer"}, "run": {"type": "string"}, "show": {"type": "array", "items": PART, "minItems": 1, "maxItems": 6}}, "required": ["file", "title", "icon", "every", "run", "show"]}
+    m = [{"role": "system", "content": system(["sith-widgets"], False)}, {"role": "user", "content": f"Make a widget: {want}\nAnswer with the JSON only. file is a short name with no spaces."}]
+    for n in range(1, rounds + 1):
+        say(f"Try {n} of {rounds}: writing"); t, _ = run(m, fmt, temp=.15 + .1 * n, room=600)
+        try: o = json.loads(t)
+        except ValueError: o = None
+        bad = ["the answer was cut off"] if o is None else []
+        if o is not None:
+            name = re.sub(r"[^a-z0-9-]+", "-", str(o.pop("file", "")).lower()).strip("-")[:30] or "widget"
+            if not o.get("run", "").strip(): o.pop("run", None)
+            bad = w.faults(o)
+            if not bad and o.get("run") and re.search(r"\b(rm|mkfs|dd|shutdown|reboot|chmod|chown|mv|kill|pkill|curl[^|]*\|\s*(ba)?sh|apt(-get)?|pip)\b|>\s*[/~]", o["run"]): bad = ["run may only read things: no deleting, moving, installing or writing files"]
+            if not bad: say("  trying its command: " + (o.get("run") or "none")); d, x = w.answer(o); bad = [x] if x else []
+        if not bad:
+            os.makedirs(w.D, exist_ok=True); p = f"{w.D}/{name}.json"; k = 2
+            while os.path.exists(p): p = f"{w.D}/{name}-{k}.json"; k += 1
+            json.dump(o, open(p + ".tmp", "w"), indent=2, ensure_ascii=False); os.replace(p + ".tmp", p); print(w.draw(o, d)); print(f"Saved as {p}. It's on the left page now. Is the number right? Only you can tell."); return 0
+        say("  to fix: " + "; ".join(bad)[:400]); m = m[:2] + [{"role": "assistant", "content": t}, {"role": "user", "content": "That doesn't work yet:\n- " + "\n- ".join(bad)[:900] + "\nWrite the whole corrected JSON."}]
+    print("It didn't get there. Try other words, more rounds (--think 8), or ask Claude, agy or Codex."); return 1
+def loop(want, rounds):
+    P = "kick snare clap hat open perc 808 fx".split(); fmt = {"type": "object", "properties": {"name": {"type": "string"}, "bpm": {"type": "integer", "minimum": 60, "maximum": 180}, "swing": {"type": "number", "minimum": 0, "maximum": .5}, "kit": {"type": "integer", "minimum": 0, "maximum": 11}, **{p: {"type": "string", "pattern": "^[.1-9]{16}$"} for p in P}}, "required": ["name", "bpm", "swing", "kit"] + P}
+    m = [{"role": "system", "content": system(["sith-music"], False)}, {"role": "user", "content": f"Write one bar of drums, 16 steps: {want}\nAnswer with the JSON only. Every part is exactly 16 characters."}]
+    for n in range(1, rounds + 1):
+        say(f"Try {n} of {rounds}"); t, _ = run(m, fmt, temp=.4 + .1 * n, room=420)
+        try: o = json.loads(t); ok = all(re.fullmatch(r"[.1-9]{16}", o[p]) for p in P) and (o["kick"] + o["808"]).strip(".") and sum(len(o[p].replace(".", "")) for p in P) >= 4
+        except (ValueError, KeyError, TypeError): ok = False
+        if ok:
+            print(json.dumps(o, indent=1))
+            if shutil.which("sith-loop"): subprocess.run(["sith-loop", "-"], input=json.dumps(o), text=True)
+            return 0
+    print("No usable loop came out. Try other words."); return 1
+def best(q, names, full, rounds):
+    s = {"role": "system", "content": system(names, full)}; say("Drafting"); a, _ = run([s, {"role": "user", "content": q}], room=1100)
+    for n in range(rounds):
+        say(f"Judging, round {n + 1} of {rounds}"); j, _ = run([s, {"role": "user", "content": f"Question:\n{q}\n\nAnswer to judge:\n{a}\n\nList what is wrong, missing or unclear, each with its fix. If nothing is, write only: GOOD"}], temp=.1, room=400)
+        if re.match(r"\W*GOOD\b", j): break
+        say("Writing it again"); a, _ = run([s, {"role": "user", "content": f"Question:\n{q}\n\nA first answer:\n{a}\n\nWhat to fix:\n{j}\n\nWrite the improved answer to the question. Don't mention the first one."}], temp=.2, room=1300)
+    print(a)
+
+# ---- setting up
+def fetch(url, to, sha):
+    import hashlib
+    def ok(): h = hashlib.sha256(); [h.update(b) for b in iter(lambda f=open(to, "rb"): f.read(1 << 20), b"")]; return h.hexdigest() == sha
+    if os.path.exists(to) and ok(): return
+    for n in range(8):
+        if subprocess.run(["curl", "-fL", "--progress-bar", "--retry", "3", "-C", "-", "-o", to, url]).returncode == 0: break
+        time.sleep(2 + n)
+    if not (os.path.exists(to) and ok()):
+        if os.path.exists(to): os.remove(to)
+        sys.exit("The download didn't arrive whole. Run sith-ai setup again")
+def setup(want):
+    import platform; arch = platform.machine(); ram = memory("MemTotal"); os.makedirs(C, exist_ok=True); os.makedirs(f"{H}/.local/bin", exist_ok=True)
+    if not shutil.which("ollama"):
+        if arch not in PKG: sys.exit("There's no small Ollama for this chip. On a 64-bit PC use https://ollama.com/download")
+        if subprocess.run("command -v zstd >/dev/null || apt-get install -yq --no-install-recommends zstd", shell=True).returncode: sys.exit("zstd couldn't be installed. Check the connection")
+        say("Getting Ollama, 21 MB"); f = "/tmp/ollama.conda"; fetch("https://conda.anaconda.org/conda-forge/" + PKG[arch][0], f, PKG[arch][1]); import zipfile; z = zipfile.ZipFile(f); n = next(x for x in z.namelist() if x.startswith("pkg-")); shutil.rmtree("/opt/ollama", ignore_errors=True); os.makedirs("/opt/ollama")
+        p = subprocess.Popen("zstd -dc | tar x -C /opt/ollama --no-same-owner", shell=True, stdin=subprocess.PIPE); shutil.copyfileobj(z.open(n), p.stdin); p.stdin.close()
+        if p.wait(): sys.exit("Ollama couldn't be unpacked")
+        os.remove(f); l = f"{H}/.local/bin/ollama"; os.path.lexists(l) and os.remove(l); os.symlink("/opt/ollama/bin/ollama", l); os.environ["PATH"] = f"{H}/.local/bin:" + os.environ["PATH"]
+    serve(); file = None
+    if want and want.endswith(".gguf"): file = os.path.abspath(os.path.expanduser(want)); name = LFM[0] if os.path.getsize(file) == 695755488 else re.sub(r"[^a-z0-9.-]+", "-", os.path.basename(file)[:-5].lower())
+    elif want: name = want
+    else: name = "qwen3:0.6b" if ram < 2900 else LFM[0] if ram < 7000 else "qwen3:4b"; say(f"This phone has {ram / 1024:.1f} GB of memory: {name} fits it")
+    if name == LFM[0]:
+        here = next((p for p in (f"{H}/import/LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",) if os.path.exists(p)), None); file = file or here or "/tmp/lfm.gguf"; say("Getting the model, 700 MB. LFM Open License: free for people and for companies under 10 million dollars a year" if not os.path.exists(file) else "Checking the file you brought"); fetch(LFM[1], file, LFM[2])
+    if file:
+        mf = f"{C}/Modelfile"; open(mf, "w").write(f"FROM {file}\n"); r = subprocess.run(["ollama", "create", name, "-f", mf]).returncode
+        if not r and file == "/tmp/lfm.gguf": os.remove(file)
+    else: r = subprocess.run(["ollama", "pull", name]).returncode
+    if r: sys.exit("The model couldn't be set up")
+    open(f"{C}/model", "w").write(name); say("Waking it for the first time"); t, d = run([{"role": "user", "content": "Say hello in one short, dark sentence."}], room=40); print(t); speed(d); print('Ready. Try: sith-ai widget "battery level and temperature"   or: sith-ai chat')
+def speed(d):
+    g = lambda a, b: d.get(a, 0) / max(1e-9, d.get(b, 0) / 1e9)
+    print(f"reads {g('prompt_eval_count', 'prompt_eval_duration'):.0f} words a second, writes {g('eval_count', 'eval_duration'):.1f}, loaded in {d.get('load_duration', 0) / 1e9:.1f} s")
+def main():
+    p = argparse.ArgumentParser(prog="sith-ai", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS); p.add_argument("do", nargs="?", default="help"); p.add_argument("text", nargs="*"); p.add_argument("-s", "--skill", action="append"); p.add_argument("--full", action="store_true"); p.add_argument("--best", action="store_true"); p.add_argument("--think", type=int, default=0); a = p.parse_intermixed_args(); q = " ".join(a.text).strip()
+    if a.do == "setup": return setup(q)
+    if a.do == "skills": return print("\n".join(skills()))
+    if a.do == "stop": subprocess.run(["pkill", "-f", "ollama serve"]); return print("Stopped")
+    if a.do == "model":
+        if q: serve(); names = [m["name"] for m in api("/api/tags")["models"]]; q = next((n for n in names if n in (q, q + ":latest")), None) or sys.exit("Not here. There are: " + ", ".join(names)); open(f"{C}/model", "w").write(q)
+        return print(model())
+    if a.do == "speed": return speed(run([{"role": "user", "content": "Count from one to forty in words."}], room=120)[1])
+    if a.do in ("ask", "widget", "loop"):
+        if not q and not sys.stdin.isatty(): q = sys.stdin.read().strip()
+        if not q: sys.exit(f'Say what: sith-ai {a.do} "..."')
+        if a.do == "widget": return widget(q, a.think or 5)
+        if a.do == "loop": return loop(q, a.think or 4)
+        if a.best or a.think: return best(q, a.skill, a.full, a.think or 1)
+        run([{"role": "system", "content": system(a.skill, a.full)}, {"role": "user", "content": q}], show=True, room=900); return
+    if a.do == "chat":
+        m = [{"role": "system", "content": system(a.skill, a.full)}]; print(f"{model()}. An empty line ends it.")
+        while True:
+            try: q = input("\n\x1b[38;5;197myou\x1b[0m ").strip()
+            except (EOFError, KeyboardInterrupt): return print()
+            if not q: return
+            m.append({"role": "user", "content": q}); t, _ = run(m[:1] + m[1:][-9:], show=True, room=900); m.append({"role": "assistant", "content": t})
+    print(__doc__)
+if __name__ == "__main__":
+    try: sys.exit(main())
+    except KeyboardInterrupt: sys.exit(130)

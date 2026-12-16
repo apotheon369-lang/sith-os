@@ -1,0 +1,10 @@
+#!/bin/bash
+# sith-skills: gives Claude, Codex and Antigravity the skills that come with Sith OS. -q says nothing.
+s=/usr/local/share/sith/skills; [ -d "$s" ] || { echo "This Sith OS has no skills."; exit 1; }
+for d in "$HOME/.claude/skills" "$HOME/.agents/skills" "$HOME/.gemini/config/skills"; do
+  mkdir -p "$d"
+  for l in "$d"/sith-*; do [ -L "$l" ] && [ ! -e "$l" ] && rm -f "$l"; done
+  for k in "$s"/*/; do n=$(basename "$k"); if [ -L "$d/$n" ] || [ ! -e "$d/$n" ]; then ln -sfn "${k%/}" "$d/$n"; else [ "$1" = -q ] || echo "$d/$n is your own, so it stays"; fi; done
+done
+mkdir -p "$HOME/.config/sith"; touch "$HOME/.config/sith/skills"
+[ "$1" = -q ] || { echo "Claude, Codex and Antigravity have:"; ls "$s"; }

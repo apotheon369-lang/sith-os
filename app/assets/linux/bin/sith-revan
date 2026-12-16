@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""sith-revan: Sith OS's own bridge to Android. It lends you the Android shell (user 2000), not real root.
+  sith-revan start            wakes it over wireless debugging; asks for the pairing code the first time
+  sith-revan run CMD [ARG]    runs one Android command, such as: sith-revan run pm list packages -3
+  sith-revan status | stop"""
+import hashlib, hmac, os, re, shutil, socket, struct, subprocess, sys, time
+PORT = int(os.environ.get("REVAN_PORT", 47218)); KEY = os.environ.get("REVAN_KEYFILE", "/run/sith/revan.key"); R, N = "\x1b[38;5;197m", "\x1b[0m"
+def say(s): print(f"{R}◆{N} {s}", flush=True)
+def key():
+    try: k = bytes.fromhex(open(KEY).read().strip())
+    except (OSError, ValueError): k = b""
+    if len(k) != 32: sys.exit("Revan's key isn't there. Open Sith OS once, then try again.")
+    return k
+def dial():
+    k = key(); s = socket.create_connection(("127.0.0.1", PORT), 2); s.settimeout(4); f = s.makefile("rwb"); a = os.urandom(32); f.write(a); f.flush(); r = f.read(64)
+    if len(r) < 64 or not hmac.compare_digest(r[32:], hmac.new(k, b"S" + a + r[:32], hashlib.sha256).digest()): raise ConnectionError("Something else answers in Revan's place")
+    f.write(hmac.new(k, b"C" + a + r[:32], hashlib.sha256).digest()); return s, f
+def utf(b): x = b.encode(); return struct.pack(">H", len(x)) + x
+def need(f):
+    if f.read(1) != b"\1": n = f.read(2); sys.exit(f.read(struct.unpack(">H", n)[0]).decode(errors="replace") if len(n) == 2 else "Revan didn't answer")
+def awake():
+    try: s, f = dial(); f.write(b"P"); f.flush(); need(f); v = struct.unpack(">I", f.read(4))[0]; u = f.read(struct.unpack(">H", f.read(2))[0]).decode(); s.close(); return v, u
+    except (OSError, struct.error): return None
+def run(a):
+    try: s, f = dial()
+    except OSError: sys.exit("Revan is asleep. Wake it with: sith-revan start")
+    s.settimeout(None); f.write(b"X" + struct.pack(">I", len(a)) + b"".join(map(utf, a))); f.flush(); need(f)
+    while True:
+        k = f.read(1)
+        if not k: sys.exit("Revan stopped halfway")
+        n = struct.unpack(">i", f.read(4))[0]
+        if k == b"\0": return n
+        o = sys.stdout.buffer if k == b"\1" else sys.stderr.buffer; o.write(f.read(n)); o.flush()
+def stop():
+    try: s, f = dial(); f.write(b"Q"); f.flush(); f.read(1); s.close(); return True
+    except OSError: return False
+def adb(*a, **k): return subprocess.run(["adb", *a], capture_output=True, text=True, **k)
+def online(): return next((l.split()[0] for l in adb("devices").stdout.splitlines()[1:] if l.endswith("\tdevice")), None)
+def start():
+    k = key()
+    if not shutil.which("adb") or os.path.getsize(os.path.realpath(shutil.which("adb"))) < 5000: subprocess.run(["sith-get", "adb"], check=True)
+    if not online():
+        say("Looking for wireless debugging"); ok = subprocess.run(["sith-bridge", "connect"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        if not ok:
+            print(f"\n  1  Join Wi-Fi.\n  2  Settings > Developer options > Wireless debugging: on.\n  3  Tap {R}Pair device with pairing code{N} and keep it open, with this in split screen.\n"); subprocess.run(["sith-bridge", "pair"]); subprocess.run(["sith-bridge", "connect"], stdout=subprocess.DEVNULL)
+    d = online()
+    if not d: sys.exit("Android isn't connected. Check the three steps, then: sith-revan start")
+    say("Waking Revan"); stop()
+    # the key goes in through the pipe, so it never shows in a list of processes
+    cmd = 'read -r K; P=$(pm path com.sith.os | head -n 1); P=${P#package:}; [ -n "$P" ] || exit 3; pkill -x revan; pm grant com.sith.os android.permission.WRITE_SECURE_SETTINGS 2>/dev/null; REVAN_KEY=$K CLASSPATH=$P setsid app_process /system/bin --nice-name=revan com.sith.os.Revan </dev/null >/data/local/tmp/revan.log 2>&1 &\nsleep 1'
+    subprocess.run(["adb", "-s", d, "shell", cmd], input=k.hex() + "\n", text=True, timeout=40)
+    for _ in range(20):
+        a = awake()
+        if a: say(f"Revan is awake, as Android user {a[1]}. It stays until the phone restarts. You can switch wireless debugging off now."); return 0
+        time.sleep(.5)
+    print(adb("-s", d, "shell", "cat /data/local/tmp/revan.log").stdout[-600:]); sys.exit("Revan didn't wake up")
+def main():
+    a = sys.argv[1:]
+    if a[:1] == ["run"] and len(a) > 1: return run(a[1:])
+    if a == ["start"]: return start()
+    if a == ["stop"]: print("Asleep" if stop() else "It was asleep already"); return 0
+    if a == ["status"]: x = awake(); print(f"Awake, as Android user {x[1]}" if x else "Asleep"); return 0 if x else 1
+    print(__doc__); return 2
+if __name__ == "__main__":
+    try: sys.exit(main())
+    except KeyboardInterrupt: sys.exit(130)

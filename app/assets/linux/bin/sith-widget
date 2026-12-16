@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""sith-widget: widgets on the left page of Sith OS. Each ~/widgets/NAME.json is one card.
+  sith-widget list                what is there, and whether each is valid
+  sith-widget check NAME|FILE     the faults, its command's answer, and a drawing of the card in text
+  sith-widget new NAME            starts one from a small working example
+  sith-widget remove NAME         moves it to ~/widgets/.trash"""
+import json, os, re, subprocess, sys
+D = os.path.expanduser("~/widgets"); HOLE = re.compile(r"\{([A-Za-z0-9_]{1,40})\}")
+ICONS = "torch wifi bluetooth data airplane sound dnd rotate location battery search gear close back plus minus play pause next previous trash info pin edit folder terminal moon sun bell chevron check keyboard copy paste calendar bolt grid share".split()
+COLORS = "ink dim crimson ember green".split(); KINDS = "big text row bar graph list buttons line".split(); ACTS = "run terminal url open app refresh".split()
+PARTS = "voice synthia albums star kylo forge terminal search controls notices library settings system power holocron tesseract home".split()
+EXAMPLE = {"title": "Linux disk", "icon": "folder", "every": 600, "run": "df -P / | awk 'NR==2{gsub(\"%\",\"\",$5); printf \"{\\\"used\\\":%s,\\\"free\\\":\\\"%.0f GB\\\"}\", $5, $4/1048576}'", "show": [{"big": "{free}"}, {"text": "free on this phone"}, {"bar": "{used}", "label": "Used"}, {"buttons": [{"label": "Refresh", "refresh": True}]}]}
+
+def faults(o):
+    e = []
+    if not isinstance(o, dict): return ["the file must hold one JSON object"]
+    for k in o:
+        if k not in ("title", "icon", "every", "run", "show"): e.append(f"unknown key {k!r}; allowed: title, icon, every, run, show")
+    if not isinstance(o.get("title"), str) or not o["title"].strip(): e.append("title is missing: a short name")
+    if "icon" in o and o["icon"] not in ICONS: e.append(f"icon {o['icon']!r} doesn't exist; pick one of: {' '.join(ICONS)}")
+    if "every" in o and (isinstance(o["every"], bool) or not isinstance(o["every"], (int, float)) or o["every"] < 30): e.append("every is seconds between runs, 30 or more")
+    if "run" in o and not isinstance(o["run"], str): e.append("run is a shell command, as text")
+    s = o.get("show")
+    if not isinstance(s, list) or not s: return e + ["show is missing: a list of parts"]
+    if len(s) > 24: e.append("show has more than 24 parts; the rest isn't drawn")
+    holes = set()
+    for n, x in enumerate(s, 1):
+        w = f"show part {n}"
+        if not isinstance(x, dict): e.append(f"{w} must be an object like {{\"text\": \"hello\"}}"); continue
+        k = [q for q in KINDS if q in x]
+        if len(k) != 1: e.append(f"{w} needs exactly one of: {' '.join(KINDS)}"); continue
+        k = k[0]; v = x[k]
+        for q in x:
+            if q not in (k, "color") and not (k == "bar" and q == "label"): e.append(f"{w}: unknown key {q!r}")
+        if "color" in x and x["color"] not in COLORS: e.append(f"{w}: color is one of: {' '.join(COLORS)}")
+        if k in ("big", "text") and not isinstance(v, (str, int, float)): e.append(f"{w}: {k} is text")
+        if k == "row" and (not isinstance(v, list) or len(v) != 2): e.append(f"{w}: row is [\"name\", \"value\"]")
+        if k == "bar" and not (isinstance(v, (int, float)) and 0 <= v <= 100 or isinstance(v, str) and HOLE.search(v)): e.append(f"{w}: bar is 0 to 100, or a {{name}} that the command gives")
+        if k in ("graph", "list") and not (isinstance(v, list) or isinstance(v, str) and HOLE.fullmatch(v)): e.append(f"{w}: {k} is a list, or one {{name}} that the command gives as a list")
+        if k == "buttons":
+            if not isinstance(v, list) or not 1 <= len(v) <= 4: e.append(f"{w}: buttons is a list of 1 to 4")
+            else:
+                for b in v:
+                    a = [q for q in ACTS if isinstance(b, dict) and q in b]
+                    if not isinstance(b, dict) or not b.get("label") or len(a) != 1: e.append(f"{w}: a button needs a label and exactly one of: {' '.join(ACTS)}"); continue
+                    if "open" in b and b["open"] not in PARTS: e.append(f"{w}: open is one of: {' '.join(PARTS)}")
+                    if "url" in b and not str(b["url"]).startswith(("https://", "http://")): e.append(f"{w}: url must start with https://")
+        holes |= set(HOLE.findall(json.dumps(v)))
+    if holes and not o.get("run"): e.append(f"{{{'}, {'.join(sorted(holes))}}} need a run command that gives them")
+    return e
+
+def answer(o):
+    """(data, fault) of the widget's command."""
+    if not o.get("run"): return {}, None
+    try: r = subprocess.run(["bash", "-lc", 'cd ~/widgets; eval "$1"', "sith", o["run"]], capture_output=True, text=True, timeout=40, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired: return {}, "run took longer than 40 seconds"
+    a, b = r.stdout.find("{"), r.stdout.rfind("}")
+    try: d = json.loads(r.stdout[a:b + 1]) if a >= 0 else None
+    except ValueError as x: return {}, f"run must print one JSON object; it printed: {r.stdout.strip()[:200]} ({x})"
+    if not isinstance(d, dict): return {}, f"run must print one JSON object; it printed: {(r.stdout + r.stderr).strip()[:240] or 'nothing'}"
+    need = set(HOLE.findall(json.dumps([o.get("show"), o.get("title")]))) - set(d)
+    return d, f"run doesn't give: {', '.join(sorted(need))}. It gives: {', '.join(d)}" if need else None
+
+def full(v, d):
+    if isinstance(v, str):
+        m = HOLE.fullmatch(v)
+        if m and m[1] in d: return d[m[1]]
+        return HOLE.sub(lambda m: str(d.get(m[1], "…")), v)
+    return v
+def draw(o, d):
+    W = 44; out = ["╭" + "─" * W + "╮"]; put = lambda s="": out.extend("│ " + s[i:i + W - 2].ljust(W - 2) + " │" for i in range(0, max(1, len(s)), W - 2))
+    put(f"[{o.get('icon', 'grid')}] {full(o['title'], d)}")
+    for x in o["show"]:
+        if "big" in x: put(); put("  " + str(full(x["big"], d)).upper())
+        elif "text" in x: put(str(full(x["text"], d)))
+        elif "row" in x: a, b = (str(full(q, d)) for q in x["row"]); put(a + b.rjust(max(1, W - 2 - len(a))))
+        elif "bar" in x:
+            try: n = float(re.sub(r"[^0-9.+-]", "", str(full(x["bar"], d))))
+            except ValueError: n = 0
+            put(f"{full(x.get('label', ''), d)} {n:.0f}%".strip()); put("█" * round(min(100, max(0, n)) * (W - 2) / 100) or "·")
+        elif "graph" in x: g = full(x["graph"], d); put("graph of " + (f"{len(g)} values" if isinstance(g, list) else "…"))
+        elif "list" in x: [put("- " + str(q)) for q in (full(x["list"], d) if isinstance(full(x["list"], d), list) else [])[:10]]
+        elif "buttons" in x: put("  ".join(f"( {b.get('label')} )" for b in x["buttons"]))
+        else: put("─" * (W - 2))
+    return "\n".join(out + ["╰" + "─" * W + "╯"])
+def check(path, quiet=False):
+    try: o = json.load(open(path))
+    except OSError: return [f"no such file: {path}"]
+    except ValueError as x: return [f"not valid JSON: {x}"]
+    e = faults(o)
+    if e: return e
+    d, f = answer(o)
+    if not quiet: print(draw(o, d))
+    return [f] if f else []
+def where(n): return n if "/" in n or n.endswith(".json") and os.path.exists(n) else f"{D}/{re.sub(r'[^a-zA-Z0-9_-]', '-', n.removesuffix('.json'))}.json"
+def main(a):
+    os.makedirs(D, exist_ok=True); c = a[0] if a else "help"
+    if c == "list":
+        l = sorted(f for f in os.listdir(D) if f.endswith(".json") and not f.startswith("."))
+        for f in l: e = check(f"{D}/{f}", True); print(("ok    " if not e else "FAULT ") + f[:-5] + ("  " + e[0] if e else ""))
+        if not l: print("No widgets yet. Start one with: sith-widget new NAME")
+    elif c == "check" and len(a) == 2:
+        e = check(where(a[1])); [print("FAULT", x) for x in e]; print("ok" if not e else f"{len(e)} to fix"); return bool(e)
+    elif c == "new" and len(a) == 2:
+        p = where(a[1])
+        if os.path.exists(p): print("There is one already:", p); return 1
+        json.dump(EXAMPLE, open(p + ".tmp", "w"), indent=2); os.replace(p + ".tmp", p); print(p)
+    elif c == "remove" and len(a) == 2:
+        os.makedirs(f"{D}/.trash", exist_ok=True); os.replace(where(a[1]), f"{D}/.trash/{os.path.basename(where(a[1]))}"); print("Moved to ~/widgets/.trash")
+    else: print(__doc__); return c != "help"
+    return 0
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

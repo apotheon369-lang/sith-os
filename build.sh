@@ -17,12 +17,12 @@ find "$B/classes" -name '*.class' -delete
 echo "== javac"
 mkdir -p "$B/stubs"
 javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -Xlint:-options -d "$B/stubs" "$HERE"/tools/stubs/java/lang/invoke/*.java
-javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR:$B/stubs" -cp "$(ls "$HERE"/vendor/shizuku/*.jar | paste -sd:)" -Xlint:-options -encoding UTF-8 \
+javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR:$B/stubs" -Xlint:-options -encoding UTF-8 \
   -d "$B/classes" $(find "$HERE/app/java" ${EXTRA:-} -name '*.java')
 
 echo "== d8"
 java -cp "$D8" com.android.tools.r8.D8 --release --min-api 26 --lib "$ANDROID_JAR" \
-  --output "$B/stage" "$HERE"/vendor/shizuku/*.jar $(find "$B/classes" -name '*.class')
+  --output "$B/stage" $(find "$B/classes" -name '*.class')
 
 echo "== manifest, resources, icon"
 python3 "$HERE/tools/apkres.py" "$B/stage"

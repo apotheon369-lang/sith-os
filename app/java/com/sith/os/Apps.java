@@ -34,9 +34,9 @@ final class Apps {
         {"com.sec.android.app.camera", "camera"}, {"com.sec.android.gallery3d", "gallery"}, {"com.squareup.cash", "cash"},
         {"com.sec.android.app.myfiles", "files"}, {"com.incomm.spendwell", "card"}, {"com.samsung.android.app.find", "find"},
         {"com.samsung.android.app.notes", "notes"}, {"com.samsung.android.spay", "wallet"}, {"com.sec.android.app.clockpackage", "clock"},
-        {"dev.redline.keyboard", "keyboard"}, {"moe.shizuku.privileged.api", "shizuku"}};
+        {"dev.redline.keyboard", "keyboard"}};
     /** Parts of Sith OS that stand among the apps: what opens it, label, icon. */
-    private static final String[][] OURS = {{"synthia", "Synthia", "synthia"}, {"albums", "Album vault", "cup"}, {"kylo", "Kylo", "kylo"}, {"forge", "Sith Forge", "ignite"}, {"terminal", "Terminal", "terminal"}, {"more", "More Sith apps", "store"}};
+    private static final String[][] OURS = {{"synthia", "Synthia", "synthia"}, {"albums", "Album vault", "cup"}, {"voice", "Voice", "mic"}, {"star", "Death Star", "star"}, {"kylo", "Kylo", "kylo"}, {"forge", "Sith Forge", "ignite"}, {"terminal", "Terminal", "terminal"}, {"more", "More Sith apps", "store"}};
     private static final Map<String, String> ART = new HashMap<>();
     static { for (String[] k : KNOWN) ART.put(k[0], k[1]); }
     private static final Map<String, Drawable> CACHE = new HashMap<>();

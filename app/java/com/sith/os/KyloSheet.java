@@ -27,7 +27,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import rikka.shizuku.Shizuku;
 
 /** Kylo: pick built-in apps, remove them, bring them back. */
 final class KyloSheet extends FrameLayout implements Live {
@@ -36,9 +35,7 @@ final class KyloSheet extends FrameLayout implements Live {
     private List<Kylo.Item> all = Collections.emptyList(); private final List<Kylo.Item> shown = new ArrayList<>(); private final Set<String> picked = new LinkedHashSet<>();
     private final LruCache<String, Drawable> icons = new LruCache<>(80); private final ExecutorService io = Executors.newFixedThreadPool(2);
     private int tab; private boolean busy, live; private View panel;
-    private final Shizuku.OnRequestPermissionResultListener allowed = (code, res) -> post(this::gate);
-    private final Shizuku.OnBinderReceivedListener up = () -> post(this::gate);
-    private final Shizuku.OnBinderDeadListener down = () -> post(this::gate);
+    private boolean ready;
 
     KyloSheet(Context c, Host h) {
         super(c); this.c = c; this.h = h;
@@ -108,7 +105,7 @@ final class KyloSheet extends FrameLayout implements Live {
     // ---------------------------------------------------------------- doing it
 
     private void act() {
-        if (busy || picked.isEmpty()) return; int a = Kylo.access(c); if (a != 0) { h.toast("First finish the step at the top"); gate(); return; }
+        if (busy || picked.isEmpty()) return; if (!ready) { h.toast("Wake Revan first, at the top"); gate(); return; }
         final List<Kylo.Item> l = new ArrayList<>(); for (Kylo.Item i : all) if (picked.contains(i.pkg)) l.add(i); if (tab == 3) { run(l, false); return; }
         int risky = 0; for (Kylo.Item i : l) if (i.risk != Kylo.SAFE) risky++;
         LinearLayout p = panel("Remove " + l.size() + (l.size() == 1 ? " app?" : " apps?")); say(p, "They go from your phone's screens and stop running. What they saved on this phone is deleted. You can bring the apps back from the Removed tab.", T.INK);
@@ -117,19 +114,14 @@ final class KyloSheet extends FrameLayout implements Live {
     }
     private void run(final List<Kylo.Item> l, final boolean remove) {
         busy = true; button(); io.execute(() -> {
-            int ok = 0; final List<String> bad = new ArrayList<>(); for (int n = 0; n < l.size(); n++) { final int at = n + 1; post(() -> go.setText((remove ? "Removing " : "Bringing back ") + at + " of " + l.size())); String e = Kylo.set(l.get(n), remove); if (e == null) ok++; else bad.add(l.get(n).label + ": " + e); }
+            int ok = 0; final List<String> bad = new ArrayList<>(); for (int n = 0; n < l.size(); n++) { final int at = n + 1; post(() -> go.setText((remove ? "Removing " : "Bringing back ") + at + " of " + l.size())); String e = Kylo.set(c, l.get(n), remove); if (e == null) ok++; else bad.add(l.get(n).label + ": " + e); }
             final int done = ok; post(() -> { busy = false; picked.clear(); read(); button(); if (bad.isEmpty()) h.toast(done + (remove ? " removed. They wait in Removed" : " brought back")); else { LinearLayout p = panel(done + " done, " + bad.size() + " not"); StringBuilder s = new StringBuilder(); for (int i = 0; i < Math.min(8, bad.size()); i++) s.append(bad.get(i)).append("\n"); say(p, s.toString().trim(), T.DIM); p.addView(wide("Close", true, this::shut)); } });
         });
     }
-    /** The one thing still missing before Kylo can work, at the top. */
+    /** Asks whether Revan is awake, and says at the top what to do when it isn't. */
     private void gate() {
-        int a = Kylo.access(c); gate.removeAllViews(); gate.setVisibility(a == 0 ? GONE : VISIBLE); if (a == 0) return;
-        say(gate, a == 1 ? "Kylo needs the free app Shizuku to remove built-in apps. Install it, start it, then come back." : a == 2 ? "Shizuku is installed but not started. Open it, choose Start via Wireless debugging, then come back. It has to be started again after a restart of the phone." : "Shizuku is running. Allow Sith OS to use it.", T.INK);
-        gate.addView(wide(a == 1 ? "Get Shizuku" : a == 2 ? "Open Shizuku" : "Allow", true, () -> {
-            if (a == 1) h.start(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")));
-            else if (a == 2) { Intent i = c.getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api"); if (i != null) h.start(i); }
-            else try { if (Shizuku.shouldShowRequestPermissionRationale()) h.toast("Allow Sith OS inside the Shizuku app, under Authorized applications"); else Shizuku.requestPermission(79); } catch (RuntimeException e) { h.toast("Shizuku didn't answer. Start it again"); }
-        }));
+        if (io.isShutdown()) return; io.execute(() -> { final boolean on = Kylo.ready(c); post(() -> { ready = on; gate.removeAllViews(); gate.setVisibility(on ? GONE : VISIBLE); if (on) return;
+            say(gate, "Kylo works through Revan, Sith OS's own bridge to Android. Wake it once after each restart of the phone.", T.INK); gate.addView(wide("Wake Revan", true, () -> h.terminal("Revan", "sith-revan start"))); }); });
     }
 
     // ---------------------------------------------------------------- panels
@@ -143,8 +135,8 @@ final class KyloSheet extends FrameLayout implements Live {
     private void shut() { if (panel != null) { removeView(panel); panel = null; } }
     boolean back() { if (panel == null) return false; shut(); return true; }
 
-    @Override public void onShow() { if (!live) { live = true; Shizuku.addRequestPermissionResultListener(allowed); Shizuku.addBinderReceivedListener(up); Shizuku.addBinderDeadListener(down); } gate(); if (!busy) read(); }
-    @Override public void onHide() { if (live) { live = false; Shizuku.removeRequestPermissionResultListener(allowed); Shizuku.removeBinderReceivedListener(up); Shizuku.removeBinderDeadListener(down); } }
+    @Override public void onShow() { live = true; gate(); if (!busy) read(); }
+    @Override public void onHide() { live = false; }
     @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); io.shutdown(); }
     @Override public void onApps() {}
 }

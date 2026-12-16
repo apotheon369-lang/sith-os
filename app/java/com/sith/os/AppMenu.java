@@ -163,6 +163,12 @@ final class AppMenu extends FrameLayout {
             host.toast("Long-press empty home space to edit");
         }));
 
+        box.addView(divider(c, T.alpha(T.LINE, 0.65f)));
+        box.addView(actionRow(c, "Add a widget", new Glyph("grid", T.INK), T.INK, () -> {
+            host.dismiss();
+            host.show(new WidgetPicker(getContext(), host), 'b');
+        }));
+
         // 2. Add to dock / Remove from dock (Store.DOCK, at most 4)
         JSONArray dock = store.array(Store.DOCK);
         final boolean inDock = containsKey(dock, key);

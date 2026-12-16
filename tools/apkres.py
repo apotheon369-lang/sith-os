@@ -1,7 +1,8 @@
 """Write Android binary XML (AXML), a minimal resources.arsc and the app icon, without aapt2.
 Usage: apkres.py <outdir>  -> outdir/AndroidManifest.xml, resources.arsc, res/..."""
 import os, struct, sys
-from PIL import Image, ImageDraw, ImageFilter
+try: from PIL import Image, ImageDraw, ImageFilter
+except ImportError: pass  # only the icons need it
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 ATTR = {  # android.R.attr ids (from android.jar)
@@ -78,6 +79,12 @@ class AXML:
         return struct.pack("<HHI", 0x0003, 8, 8 + len(body)) + body
 
 
+# Another app's "Add to home screen" for a widget. Its own task: Android clears the task it starts this in.
+PIN = ("activity", [("name", T_STR, "com.sith.os.WidgetPin"), ("exported", T_BOOL, True), ("theme", T_REF, 0x01030010), ("excludeFromRecents", T_BOOL, True),
+                    ("taskAffinity", T_STR, "com.sith.os.pin"), ("screenOrientation", T_DEC, 1), ("configChanges", T_HEX, 0xFB0)],
+       [("intent-filter", [], [("action", [("name", T_STR, "android.content.pm.action.CONFIRM_PIN_APPWIDGET")], [])])])
+
+
 def config(density=0, sdk=0):
     c = bytearray(64)
     struct.pack_into("<I", c, 0, 64)
@@ -144,6 +151,8 @@ def icons(out):
     t = Image.new("RGBA", (96, 96), (0, 0, 0, 0)); td = ImageDraw.Draw(t)
     td.polygon([(14, 70), (8, 28), (30, 46), (48, 16), (66, 46), (88, 28), (82, 70)], fill=(255, 255, 255, 255)); td.rectangle((16, 76, 80, 84), fill=(255, 255, 255, 255))
     t.save(f"{d}/note.png")
+    # the Death Star in the Files app's list of drives
+    t = Image.new("RGBA", (96, 96), (0, 0, 0, 0)); td = ImageDraw.Draw(t); td.ellipse((8, 8, 88, 88), fill=(255, 255, 255, 255)); td.rectangle((8, 47, 88, 52), fill=(0, 0, 0, 0)); td.ellipse((46, 18, 68, 40), fill=(0, 0, 0, 0)); td.ellipse((53, 25, 61, 33), fill=(255, 255, 255, 255)); t.save(f"{d}/star.png")
 
 
 def main(out):
@@ -154,23 +163,25 @@ def main(out):
     P = "android.permission."
     perms = [P + x for x in ("INTERNET", "ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE", "QUERY_ALL_PACKAGES", "REQUEST_DELETE_PACKAGES", "WRITE_SETTINGS",
              "WRITE_SECURE_SETTINGS", "ACCESS_NOTIFICATION_POLICY", "READ_CALENDAR", "READ_CONTACTS", "VIBRATE", "BLUETOOTH_CONNECT", "READ_PHONE_STATE",
-             "POST_NOTIFICATIONS", "WAKE_LOCK", "EXPAND_STATUS_BAR", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE")]
+             "POST_NOTIFICATIONS", "WAKE_LOCK", "EXPAND_STATUS_BAR", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE", "RECORD_AUDIO", "MANAGE_EXTERNAL_STORAGE", "REQUEST_INSTALL_PACKAGES")]
     A = lambda n: ("action", [("name", T_STR, n)], [])
     K = lambda n: ("category", [("name", T_STR, "android.intent.category." + n)], [])
     manifest = ("manifest", [("package", T_STR, pkg), ("versionCode", T_DEC, int(os.environ.get("VCODE", "1"))), ("versionName", T_STR, os.environ.get("VNAME", "1.0"))], [
         ("uses-sdk", [("minSdkVersion", T_DEC, 26), ("targetSdkVersion", T_DEC, 34)], []),
         *[("uses-permission", [("name", T_STR, p)], []) for p in perms],
-        ("uses-permission", [("name", T_STR, "moe.shizuku.manager.permission.API_V23")], []),
-        ("uses-permission", [("name", T_STR, P + "WRITE_EXTERNAL_STORAGE"), ("maxSdkVersion", T_DEC, 28)], []),
+        ("uses-permission", [("name", T_STR, P + "WRITE_EXTERNAL_STORAGE"), ("maxSdkVersion", T_DEC, 29)], []),
+        ("uses-permission", [("name", T_STR, P + "READ_EXTERNAL_STORAGE"), ("maxSdkVersion", T_DEC, 29)], []),
         # permissions imply hardware; without these lines tablets and phones that lack it are turned away
-        *[("uses-feature", [("name", T_STR, "android.hardware." + f), ("required", T_BOOL, False)], []) for f in ("telephony", "bluetooth", "wifi", "touchscreen", "screen.portrait", "camera", "camera.flash", "location")],
+        *[("uses-feature", [("name", T_STR, "android.hardware." + f), ("required", T_BOOL, False)], []) for f in ("telephony", "bluetooth", "wifi", "touchscreen", "screen.portrait", "microphone", "camera", "camera.flash", "location")],
         ("application", [("label", T_STR, "Sith OS"), ("icon", T_REF, ICON), ("roundIcon", T_REF, ICON), ("allowBackup", T_BOOL, False), ("extractNativeLibs", T_BOOL, True),
                          ("hardwareAccelerated", T_BOOL, True), ("theme", T_REF, 0x01030009)], [
             ("activity", [("name", T_STR, pkg + ".MainActivity"), ("exported", T_BOOL, True), ("launchMode", T_DEC, 2), ("stateNotNeeded", T_BOOL, True),
                           ("screenOrientation", T_DEC, 1), ("configChanges", T_HEX, 0xFB0), ("windowSoftInputMode", T_HEX, 0x10)], [
-                ("intent-filter", [], [A("android.intent.action.MAIN"), K("HOME"), K("DEFAULT"), K("LAUNCHER")])]),
+                ("intent-filter", [], [A("android.intent.action.MAIN"), K("HOME"), K("DEFAULT"), K("LAUNCHER")]),
+                ("intent-filter", [], [A("android.intent.action.ASSIST"), A("android.intent.action.VOICE_COMMAND"), K("DEFAULT")])]),
             ("activity", [("name", T_STR, pkg + ".LockActivity"), ("exported", T_BOOL, False), ("launchMode", T_DEC, 3), ("excludeFromRecents", T_BOOL, True),
                           ("taskAffinity", T_STR, pkg + ".lock"), ("screenOrientation", T_DEC, 1), ("configChanges", T_HEX, 0xFB0)], []),
+            PIN,
             ("service", [("name", T_STR, pkg + ".NoticeService"), ("exported", T_BOOL, True), ("label", T_STR, "Sith OS"),
                          ("permission", T_STR, P + "BIND_NOTIFICATION_LISTENER_SERVICE")],
                 [("intent-filter", [], [A("android.service.notification.NotificationListenerService")])]),
@@ -179,8 +190,9 @@ def main(out):
                  ("meta-data", [("name", T_STR, "android.accessibilityservice"), ("resource", T_REF, 0x7F010004)], [])]),
             ("service", [("name", T_STR, pkg + ".LinuxService"), ("exported", T_BOOL, False), ("foregroundServiceType", T_HEX, 0x40000000)],
                 [("property", [("name", T_STR, "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"), ("value", T_STR, "Keeps the terminal the user opened running")], [])]),
-            ("provider", [("name", T_STR, "rikka.shizuku.ShizukuProvider"), ("authorities", T_STR, pkg + ".shizuku"), ("exported", T_BOOL, True), ("enabled", T_BOOL, True), ("multiprocess", T_BOOL, False), ("permission", T_STR, P + "INTERACT_ACROSS_USERS_FULL")], []),
-            ("meta-data", [("name", T_STR, "moe.shizuku.client.V3_SUPPORT"), ("value", T_BOOL, True)], []),
+            # the Files app's way in; only the system holds this permission, others get single files the user picks
+            ("provider", [("name", T_STR, pkg + ".DeathStar"), ("authorities", T_STR, pkg + ".files"), ("exported", T_BOOL, True), ("grantUriPermissions", T_BOOL, True), ("permission", T_STR, P + "MANAGE_DOCUMENTS")],
+                [("intent-filter", [], [A("android.content.action.DOCUMENTS_PROVIDER")])]),
             ("receiver", [("name", T_STR, pkg + ".LinkReceiver"), ("exported", T_BOOL, True), ("permission", T_STR, P + "DUMP")], []),
         ]),
     ])
@@ -199,6 +211,7 @@ def main(out):
         ("icon_bg", {nodpi: "res/drawable-nodpi-v4/icon_bg.png"}),
         ("note", {nodpi: "res/drawable-nodpi-v4/note.png"}),
         ("sentinel", {nodpi: "res/drawable-nodpi-v4/sentinel.xml"}),
+        ("star", {nodpi: "res/drawable-nodpi-v4/star.png"}),
     ])
     open(f"{out}/resources.arsc", "wb").write(table)
 

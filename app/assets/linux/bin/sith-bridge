@@ -4,7 +4,7 @@
 #   sith-bridge connect                 find the wireless-debugging port and connect
 #   sith-bridge bind                    give Sith Panels its powers (WRITE_SECURE_SETTINGS, overlay)
 #   sith-bridge install <apk>           install or update an app
-#   sith-bridge shizuku                 start Shizuku (after every reboot)
+#   sith-bridge revan                   wake Revan (after every reboot)
 #   sith-bridge watch                   stay connected: reconnect whenever DEBUG is armed
 #   sith-bridge ignite                  what the IGNITE tile runs: the server, with a status banner
 #   sith-bridge alive                   JSON for the tile: {server, adb}
@@ -23,22 +23,48 @@ media_scan() { adb shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SC
 
 dev() { adb devices 2>/dev/null | awk 'NR>1 && $2=="device"{print $1; exit}'; }
 
-# open TCP ports on localhost in the range Android picks for wireless debugging
+# open localhost ports in the range Android picks for wireless debugging; `scan adb` keeps only those where adbd answers
 scan() {
-  python3 -I - <<'PY'
-import asyncio
-async def probe(p, sem, out):
-    async with sem:
-        try:
-            r, w = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", p), 0.25)
-            w.close(); out.append(p)
-        except Exception:
-            pass
-async def main():
-    sem, out = asyncio.Semaphore(800), []
-    await asyncio.gather(*(probe(p, sem, out) for p in range(30000, 50000)))
-    print(" ".join(map(str, sorted(out))))
-asyncio.run(main())
+  python3 -I - "$@" <<'PY'
+import errno, select, socket, struct, sys, time
+
+LO, HI, BATCH, WAIT = 30000, 50000, 128, 2.0
+
+def sweep():
+    """Every open localhost port. A port's clock starts after its batch is launched, so slow syscalls can't hide it."""
+    found = []
+    for base in range(LO, HI, BATCH):
+        poll, live = select.poll(), {}
+        for port in range(base, min(base + BATCH, HI)):
+            s = socket.socket(); s.setblocking(False)
+            e = s.connect_ex(("127.0.0.1", port))
+            if e == errno.EINPROGRESS:
+                live[s.fileno()] = (s, port); poll.register(s, select.POLLOUT)
+            else:
+                if e == 0: found.append(port)
+                s.close()
+        end = time.monotonic() + WAIT
+        while live and (left := end - time.monotonic()) > 0:
+            for fd, _ in poll.poll(left * 1000):
+                s, port = live.pop(fd); poll.unregister(fd)
+                if s.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) == 0: found.append(port)
+                s.close()
+        for s, _ in live.values(): s.close()
+    return sorted(found)
+
+def is_adb(port):
+    """adbd answers an adb hello with STLS (wireless debugging), AUTH or CNXN; anything else isn't adbd."""
+    body, cmd = b"host::\0", 0x4E584E43
+    hello = struct.pack("<6I", cmd, 0x01000001, 1 << 20, len(body), sum(body), cmd ^ 0xFFFFFFFF) + body
+    try:
+        with socket.create_connection(("127.0.0.1", port), 2) as s:
+            s.settimeout(2); s.sendall(hello)
+            return s.recv(4) in (b"STLS", b"AUTH", b"CNXN")
+    except OSError:
+        return False
+
+ports = sweep()
+print(*(filter(is_adb, ports) if sys.argv[1:] == ["adb"] else ports))
 PY
 }
 
@@ -54,7 +80,7 @@ connect() {
   # 3) sweep localhost
   say "scanning for the debug port…"
   local p
-  for p in $(scan); do
+  for p in $(scan adb); do
     out=$(timeout 4 adb connect "127.0.0.1:$p" 2>&1)
     if echo "$out" | grep -q "connected to"; then
       sleep 0.5
@@ -114,16 +140,9 @@ pair() {
   [ -n "$ok" ] || die "pairing failed. Keep the pairing dialog open (split screen), then run sith-bridge pair again with the new code"
   say "paired via $ok. This Linux is trusted now (key in ~/.android/adbkey)"
   sleep 1
-  bind
-}
-
-shizuku() {
   need
-  local p lib
-  p=$(adb shell pm path moe.shizuku.privileged.api 2>/dev/null | head -1 | sed 's/^package://;s/base\.apk.*$//' | tr -d '\r')
-  [ -n "$p" ] || die "Shizuku isn't installed"
-  lib=$(adb shell "ls ${p}lib/*/libshizuku.so 2>/dev/null" | head -1 | tr -d '\r')
-  if [ -n "$lib" ]; then adb shell "$lib"; else adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh; fi
+  # Sith Panels is optional: without it the pairing is still complete
+  if adb shell pm list packages "$PKG" | grep -q "$PKG"; then bind; else say "ready. Next: sith-revan start"; fi
 }
 
 watch() {
@@ -143,7 +162,7 @@ case "${1:-status}" in
   connect) connect || die "no bridge (Wireless debugging off, or not paired yet: sith-bridge pair)" ;;
   bind|grant) bind ;;
   install) shift; [ -f "${1:-}" ] || die "usage: sith-bridge install <file.apk>"; need; adb install -r "$1" ;;
-  shizuku) shizuku ;;
+  revan) exec sith-revan start ;;
   watch) watch ;;
   alive) curl -s -m 3 127.0.0.1:7717/alive 2>/dev/null || echo '{"server":false,"adb":false}' ;;
   ignite)

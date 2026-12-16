@@ -132,6 +132,7 @@ class TodayView extends ScrollView implements Live {
 
         content.addView(header, sectionLp(0));
         content.addView(new SithBar(c, h, ""), sectionLp(16));
+        widgets = new Widgets(c, h); content.addView(widgets, sectionLp(16));
 
         // 2. Calendar card
         LinearLayout calCard = makeCard(c);
@@ -228,6 +229,7 @@ class TodayView extends ScrollView implements Live {
         syncNoteFromStore();
     }
 
+    private final Widgets widgets;
     @Override public void onShow() {
         showing = true;
         applyInsets();
@@ -235,7 +237,7 @@ class TodayView extends ScrollView implements Live {
         if (!noteEdit.hasFocus() && !noteDirty) syncNoteFromStore();
         loadCalendar();
         registerTimeReceiver();
-        mediaCard.onShow();
+        mediaCard.onShow(); widgets.show();
     }
 
     @Override public void onHide() {
@@ -249,7 +251,7 @@ class TodayView extends ScrollView implements Live {
             InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(getWindowToken(), 0);
         }
-        mediaCard.onHide();
+        mediaCard.onHide(); widgets.hide();
     }
 
     @Override public void onApps() {

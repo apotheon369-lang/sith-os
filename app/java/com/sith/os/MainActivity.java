@@ -93,6 +93,7 @@ public class MainActivity extends Activity implements Host {
         return l;
     }
     private void handle(Intent i) {
+        if (i != null && (Intent.ACTION_ASSIST.equals(i.getAction()) || "android.intent.action.VOICE_COMMAND".equals(i.getAction()))) { i.setAction(Intent.ACTION_MAIN); open("voice"); return; }
         if (i != null && i.hasExtra("open")) open(i.getStringExtra("open"));
         if (i != null && i.getBooleanExtra("pick", false)) { i.removeExtra("pick"); pickFile(); }
     }
@@ -145,6 +146,8 @@ public class MainActivity extends Activity implements Host {
             case "power": show(new PowerSheet(this, this), 'b'); break;
             case "albums": show(new AlbumVault(this, this), 'b'); break;
             case "more": start(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://apotheon369-lang.github.io/sith-os/#apps"))); break;
+            case "voice": show(new VoiceSheet(this, this), 'b'); break;
+            case "star": show(new StarSheet(this, this), 'b'); break;
             case "kylo": show(new KyloSheet(this, this), 'b'); break;
             case "synthia": show(new SynthiaSheet(this, this), 'b'); break;
             case "holocron": show(new Holocron(this, this), 'b'); break;
@@ -156,7 +159,7 @@ public class MainActivity extends Activity implements Host {
         super.onNewIntent(i); setIntent(i);
         if (i.getBooleanExtra("pick", false)) { handle(i); return; }
         while (!sheets.isEmpty()) close(sheets.get(sheets.size() - 1), false);
-        if (i.hasExtra("open")) handle(i); else { pager.stopEditing(); pager.goHome(); }
+        if (i.hasExtra("open") || Intent.ACTION_ASSIST.equals(i.getAction()) || "android.intent.action.VOICE_COMMAND".equals(i.getAction())) handle(i); else { pager.stopEditing(); pager.goHome(); }
     }
     @Override protected void onStart() { super.onStart(); seen = true; for (View v : lives()) ((Live) v).onShow(); }
     @Override protected void onStop() { seen = false; for (View v : lives()) ((Live) v).onHide(); super.onStop(); }
@@ -165,6 +168,7 @@ public class MainActivity extends Activity implements Host {
         if (!sheets.isEmpty()) {
             View v = sheets.get(sheets.size() - 1);
             if (v instanceof TermSheet && ((TermSheet) v).back()) return;
+            if (v instanceof StarSheet && ((StarSheet) v).back()) return;
             if (v instanceof KyloSheet && ((KyloSheet) v).back()) return;
             if (v instanceof SynthiaSheet && ((SynthiaSheet) v).back()) return;
             if (v instanceof SystemSheet && ((SystemSheet) v).back()) return;

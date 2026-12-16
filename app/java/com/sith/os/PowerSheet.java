@@ -246,8 +246,8 @@ final class PowerSheet extends FrameLayout implements Live {
         r2Lp.topMargin = T.dp(8);
         card.addView(row2, r2Lp);
 
-        row2.addView(toolTile(c, "play", "Start Shizuku", "sith-bridge shizuku",
-                () -> h.terminal("Start Shizuku", "sith-bridge shizuku")), gridCellLp(true));
+        row2.addView(toolTile(c, "play", "Wake Revan", "sith-revan start",
+                () -> h.terminal("Revan", "sith-revan start")), gridCellLp(true));
         row2.addView(toolTile(c, "info", "Phone report", "sith-bridge report",
                 () -> h.terminal("Phone report", "sith-bridge report")), gridCellLp(false));
 

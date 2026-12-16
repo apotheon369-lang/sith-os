@@ -39,6 +39,8 @@ final class SynthSong {
     final byte[][][] len = new byte[PATTERNS][TRACKS][STEPS];
     /** Hits per step, 1-4 (hi-hat rolls). */
     final byte[][][] ratchet = new byte[PATTERNS][TRACKS][STEPS];
+    /** Where a drum hit is cut off, in steps; 0 lets it ring out. */
+    final byte[][][] cut = new byte[PATTERNS][8][STEPS];
     /** Chord on each step of the synth tracks: 0 for a single note, else its number in Harmony.CHORDS plus 1. */
     final byte[][][] chord = new byte[PATTERNS][4][STEPS];
     /** The key: 0-11 and a number in Harmony.SCALES. */
@@ -59,6 +61,22 @@ final class SynthSong {
     final int[] patch = {0, 8, 16, 24};
     final float[] gain = DEF_GAIN.clone(), pan = DEF_PAN.clone(), send = DEF_SEND.clone(), delay = DEF_DELAY.clone();
     final boolean[] mute = new boolean[TRACKS], solo = new boolean[TRACKS];
+    /** The sound bin: a strip of effects for each track, one for the user's own clips and one on top of them all. */
+    static final int STRIPS = 14, CLIPS = 12, ALL = 13;
+    static final int LEVEL = 0, PLACE = 1, PITCH = 2, LENGTH = 3, LOWCUT = 4, HIGHCUT = 5, BITE = 6, DIRT = 7, CRUSH = 8, SWIRL = 9, ROOM = 10, ECHO = 11, KNOBS = 12;
+    private static final float[] USUAL = {1, 0, .5f, 1, 0, 1, 0, 0, 0, 0, 0, 0};
+    /** [strip][knob], 0 to 1, but LEVEL is a factor and PLACE runs from -1 to 1. Those two, ROOM and ECHO of a track live in gain, pan, send and delay. */
+    final float[][] fx = new float[STRIPS][]; { for (int i = 0; i < STRIPS; i++) fx[i] = USUAL.clone(); }
+    private float[] home(int strip, int k) { return strip >= TRACKS ? null : k == LEVEL ? gain : k == PLACE ? pan : k == ROOM ? send : k == ECHO ? delay : null; }
+    private static float usual(int strip, int k) { return strip >= TRACKS ? USUAL[k] : k == LEVEL ? DEF_GAIN[strip] : k == PLACE ? DEF_PAN[strip] : k == ROOM ? DEF_SEND[strip] : k == ECHO ? DEF_DELAY[strip] : USUAL[k]; }
+    private static float turn(int k, float v) { return k == LEVEL ? v / 1.5f : k == PLACE ? (v + 1) / 2 : v; }
+    /** A knob of the bin as a turn from 0 to 1. */
+    float knob(int strip, int k) { float[] a = home(strip, k); return Math.min(1, turn(k, a != null ? a[strip] : fx[strip][k])); }
+    void knob(int strip, int k, float t) { float v = k == LEVEL ? t * 1.5f : k == PLACE ? t * 2 - 1 : t; float[] a = home(strip, k); if (a != null) a[strip] = v; else fx[strip][k] = v; }
+    static float knobHome(int strip, int k) { return turn(k, usual(strip, k)); }
+    void resetStrip(int strip) { for (int k = 0; k < KNOBS; k++) { float[] a = home(strip, k); if (a != null) a[strip] = usual(strip, k); else fx[strip][k] = USUAL[k]; } }
+    /** True when an effect of this strip is in use; level, place, reverb and echo of a track don't count. */
+    boolean touched(int strip) { for (int k = 0; k < KNOBS; k++) if (home(strip, k) == null && Math.abs(fx[strip][k] - USUAL[k]) > .005f) return true; return false; }
     /** Pattern order; empty loops the current pattern. */
     volatile int[] chain = new int[0];
     volatile int current = 0;
@@ -88,7 +106,7 @@ final class SynthSong {
     /** Empties one pattern, leaving playable defaults under every step. */
     void clear(int p) {
         if (p < 0 || p >= PATTERNS) return;
-        for (byte[] a : chord[p]) Arrays.fill(a, (byte) 0);
+        for (byte[] a : chord[p]) Arrays.fill(a, (byte) 0); for (byte[] a : cut[p]) Arrays.fill(a, (byte) 0);
         for (int t = 0; t < TRACKS; t++) {
             Arrays.fill(vel[p][t], (byte) 0);
             Arrays.fill(note[p][t], (byte) DEF_NOTE[t]);
@@ -114,9 +132,62 @@ final class SynthSong {
     }
     void copyBar(int p, int from, int to) {
         for (int t = 0; t < TRACKS; t++) for (byte[][][] a : new byte[][][][]{note, len, ratchet, vel}) System.arraycopy(a[p][t], from * 16, a[p][t], to * 16, 16);
-        for (byte[] a : chord[p]) System.arraycopy(a, from * 16, a, to * 16, 16);
+        for (byte[] a : chord[p]) System.arraycopy(a, from * 16, a, to * 16, 16); for (byte[] a : cut[p]) System.arraycopy(a, from * 16, a, to * 16, 16);
     }
-    void copyPattern(int from, int to) { for (int t = 0; t < TRACKS; t++) for (byte[][][] a : new byte[][][][]{note, len, ratchet, vel}) System.arraycopy(a[from][t], 0, a[to][t], 0, STEPS); for (int t = 0; t < 4; t++) System.arraycopy(chord[from][t], 0, chord[to][t], 0, STEPS); }
+    /** Steps a hit covers on the grid: its length, but never past the next hit of its track. */
+    int reach(int p, int t, int st) {
+        int n = bars * 16, w = Math.max(1, t < 8 ? cut[p][t][st] : len[p][t][st]), to = st + 1;
+        while (to < n && to < st + w && vel[p][t][to] <= 0) to++; return to - st;
+    }
+    /** The hit that covers a step, or -1. */
+    int holder(int p, int t, int st) { for (int a = st; a >= 0; a--) if (vel[p][t][a] > 0) return a + reach(p, t, a) > st ? a : -1; return -1; }
+    /** The longest a hit can get: up to the next one, or the pattern's end. */
+    int room(int p, int t, int st) { int to = st + 1; while (to < bars * 16 && vel[p][t][to] <= 0) to++; return to - st; }
+    void size(int p, int t, int st, int steps) { (t < 8 ? cut : len)[p][t][st] = (byte) clamp(steps, 1, room(p, t, st)); }
+    /** True when a pattern has something for a kind of lane to play. */
+    boolean plays(int p, int kind) { for (int t = kind == DRUMS ? 0 : 7 + kind; t < (kind == DRUMS ? 8 : 8 + kind); t++) for (byte v : vel[p][t]) if (v > 0) return true; return false; }
+    void copyPattern(int from, int to) { for (int t = 0; t < TRACKS; t++) for (byte[][][] a : new byte[][][][]{note, len, ratchet, vel}) System.arraycopy(a[from][t], 0, a[to][t], 0, STEPS); for (int t = 0; t < 4; t++) System.arraycopy(chord[from][t], 0, chord[to][t], 0, STEPS); for (int t = 0; t < 8; t++) System.arraycopy(cut[from][t], 0, cut[to][t], 0, STEPS); }
+    // ---------------------------------------------------------------- loops written by an AI
+
+    private static final String[] PARTS = {"kick", "snare", "clap", "hat", "open", "perc", "808", "fx"};
+    /** What to ask a language model, for a loop this long. */
+    static String loopPrompt(String wish, int bars) {
+        wish = wish == null ? "" : wish.replaceAll("[\\p{Cntrl}]+", " ").trim(); if (wish.length() > 400) wish = wish.substring(0, 400); if (wish.isEmpty()) wish = "surprise me with something that grooves";
+        return "You are a drum programmer. Write one drum loop of " + bars + (bars == 1 ? " bar" : " bars") + " in 4/4, 16 steps a bar, so every part is exactly " + bars * 16 + " characters. The wish: \"" + wish + "\".\n"
+            + "Each character is one 16th step: . is silence, 1 to 9 is a hit from quiet to loud, r is a fast roll of two hits, t of three, q of four.\n"
+            + "Answer with one JSON object and nothing else, no code fence, no comments, using no tools: {\"name\":\"two or three words\",\"bpm\":number,\"swing\":0 to 0.6,\"kit\":0 to 11,\"kick\":\"...\",\"snare\":\"...\",\"clap\":\"...\",\"hat\":\"...\",\"open\":\"...\",\"perc\":\"...\",\"808\":\"...\",\"fx\":\"...\"}\n"
+            + "Kits: 0 classic 808, 1 modern trap, 2 drill, 3 phonk, 4 boom bap, 5 house, 6 techno, 7 industrial, 8 lo-fi, 9 cinematic, 10 glitch, 11 dark sci-fi. Use only the parts the groove needs and leave the others silent. Vary loudness like a real player, keep space, make the last bar lead back to the first. hat is the closed hi-hat; a closed hat on a step cuts off the open one.";
+    }
+    /** Puts a model's answer into a pattern's eight drum tracks. Returns the loop's name, or null when the answer holds no loop; then nothing has changed. */
+    String loop(String answer, int p, int newBars) {
+        if (answer == null || p < 0 || p >= PATTERNS) return null; JSONObject o = null;
+        for (int a = answer.indexOf('{'); a >= 0 && o == null; a = answer.indexOf('{', a + 1)) { int b = answer.lastIndexOf('}'); if (b <= a) return null; try { JSONObject x = new JSONObject(answer.substring(a, b + 1)); for (String k : PARTS) if (x.has(k)) o = x; } catch (JSONException e) { /* try the next brace */ } }
+        if (o == null) return null; int n = clamp(newBars, 1, 4) * 16, hits = 0; byte[][] v = new byte[8][STEPS], r = new byte[8][STEPS];
+        for (int t = 0; t < 8; t++) {
+            String s = o.optString(PARTS[t], "").replaceAll("[\\s|]", ""); int l = s.length(); Arrays.fill(r[t], (byte) 1); if (l == 0) continue;
+            for (int i = 0; i < n; i++) { char c = i < l ? s.charAt(i) : l % 16 == 0 ? s.charAt(i % l) : '.'; int f = c >= '1' && c <= '9' ? (c - '0') * 14 + 1 : c == 'x' || c == 'X' ? 100 : 0; int q = c == 'r' ? 2 : c == 't' ? 3 : c == 'q' ? 4 : 1; if (q > 1) { f = 92; r[t][i] = (byte) q; } v[t][i] = (byte) f; if (f > 0) hits++; }
+        }
+        if (hits == 0) return null;
+        while (bars * 16 < n) { for (int q = 0; q < PATTERNS; q++) copyBar(q, bars - 1, bars); bars++; }
+        for (int t = 0; t < 8; t++) for (int i = 0; i < bars * 16; i++) { ratchet[p][t][i] = r[t][i % n]; cut[p][t][i] = 0; len[p][t][i] = 1; vel[p][t][i] = v[t][i % n]; }
+        double b = o.optDouble("bpm", bpm), sw = o.optDouble("swing", swing); bpm = num(b, 40, 240, bpm); swing = num(sw, 0, .6f, swing); if (userKit.isEmpty()) kit = clamp(o.optInt("kit", kit), 0, 11);
+        String name = o.optString("name", "").replaceAll("[\\p{Cntrl}]", " ").trim(); return name.isEmpty() ? "Your loop" : name.length() > 40 ? name.substring(0, 40) : name;
+    }
+    /** Music from Linux: drums as in loop(), and a key, chords and notes. Returns its name, or null when there is no music in it; then nothing has changed. */
+    String piece(String text, int p) {
+        if (text == null || p < 0 || p >= PATTERNS) return null; JSONObject o; try { o = new JSONObject(text.trim()); } catch (JSONException e) { return null; }
+        String[] lines = {"bass", "lead", "keys", "pad"}; int longest = 0, root = -1, scale = -1; for (String k : PARTS) longest = Math.max(longest, o.optString(k, "").replaceAll("[\\s|]", "").length());
+        java.util.List<int[]> ch = new java.util.ArrayList<>(); for (String t : o.optString("chords", "").trim().split("\\s+")) { int[] c = Harmony.parse(t); if (c != null && ch.size() < 16) ch.add(c); }
+        int[][][] add = new int[4][][]; boolean any = !ch.isEmpty(); int far = 0;
+        for (int t = 0; t < 4; t++) { JSONArray a = o.optJSONArray(lines[t]); if (a == null) continue; java.util.List<int[]> l = new java.util.ArrayList<>(); for (int i = 0; i < a.length() && i < STEPS; i++) { JSONArray n = a.optJSONArray(i); if (n == null) continue; int at = n.optInt(0, -1), midi = n.optInt(1, -1); if (at < 0 || at >= STEPS || midi < 21 || midi > 108) continue; l.add(new int[]{at, midi, clamp(n.optInt(2, 1), 1, STEPS - at), clamp(n.optInt(3, 96), 1, 127)}); far = Math.max(far, at + 1); } if (!l.isEmpty()) { add[t] = l.toArray(new int[0][]); any = true; } }
+        int n = clamp(o.optInt("bars", (Math.max(longest, far) + 15) / 16), 1, 4); if (n == 3) n = 4;
+        String name = loop(text, p, n); if (name == null && !any) return null;
+        if (name == null) { while (bars < n) { for (int q = 0; q < PATTERNS; q++) copyBar(q, bars - 1, bars); bars++; } bpm = num(o.optDouble("bpm", bpm), 40, 240, bpm); swing = num(o.optDouble("swing", swing), 0, .6f, swing); name = o.optString("name", "").replaceAll("[\\p{Cntrl}]", " ").trim(); if (name.isEmpty()) name = "Your music"; if (name.length() > 40) name = name.substring(0, 40); }
+        String[] k = o.optString("key", "").trim().split("\\s+", 2); for (int i = 0; i < 12; i++) if (NOTES[i].equalsIgnoreCase(k[0])) root = i; for (int i = 0; k.length > 1 && i < Harmony.SCALES.length; i++) if (Harmony.SCALES[i].equalsIgnoreCase(k[1])) scale = i; if (root >= 0) key(root, scale < 0 ? this.scale : scale);
+        if (!ch.isEmpty()) chords(p, ch, clamp(o.optInt("feel", 2), 0, 3));
+        for (int t = 0; t < 4; t++) if (add[t] != null) { int tr = 8 + t; Arrays.fill(vel[p][tr], (byte) 0); Arrays.fill(chord[p][t], (byte) 0); for (int from = 0; from < bars * 16; from += n * 16) for (int[] x : add[t]) if (from + x[0] < STEPS) step(p, tr, from + x[0], x[1], x[2], 0, x[3]); }
+        return name;
+    }
     static final String[] FEELS = {"Keys, held", "Keys, bouncing", "Keys and bass", "Keys, bass and pad"};
     /** Spreads up to 16 chords over a pattern's four bars. */
     void chords(int p, java.util.List<int[]> list, int feel) {
@@ -212,6 +283,10 @@ final class SynthSong {
             JSONArray cs = new JSONArray();
             for (int p = 0; p < PATTERNS; p++) for (int t = 0; t < 4; t++) { StringBuilder b = new StringBuilder(); for (int i = 0; i < STEPS; i++) if (chord[p][t][i] > 0 && vel[p][8 + t][i] > 0) { hex(b, i); hex(b, chord[p][t][i]); } cs.put(b.toString()); }
             o.put("chords", cs);
+            JSONArray cu = new JSONArray();
+            for (int p = 0; p < PATTERNS; p++) for (int t = 0; t < 8; t++) { StringBuilder b = new StringBuilder(); for (int i = 0; i < STEPS; i++) if (cut[p][t][i] > 0 && vel[p][t][i] > 0) { hex(b, i); hex(b, cut[p][t][i]); } cu.put(b.toString()); }
+            o.put("cut", cu);
+            JSONArray fa = new JSONArray(); for (float[] f : fx) fa.put(floats(f)); o.put("fx", fa);
             JSONObject m = new JSONObject();
             m.put("low", r3(low)); m.put("mid", r3(mid)); m.put("high", r3(high));
             m.put("drive", r3(drive)); m.put("glue", r3(glue)); m.put("width", r3(width)); m.put("ceiling", r3(ceiling));
@@ -271,6 +346,10 @@ final class SynthSong {
             if (eq != null) { s.eqN = clamp(eq.length(), 0, BANDS); for (int i = 0; i < s.eqN; i++) { JSONArray b = eq.optJSONArray(i); if (b == null) continue; s.eqType[i] = clamp(b.optInt(0), 0, 4); s.eqF[i] = num(b.optDouble(1), 20, 20000, 1000); s.eqG[i] = num(b.optDouble(2), -18, 18, 0); s.eqQ[i] = num(b.optDouble(3), .2f, 12, 1); } }
             JSONArray cs = o.optJSONArray("chords");
             if (cs != null) for (int k = 0; k < Math.min(cs.length(), PATTERNS * 4); k++) { String b = cs.optString(k, ""); for (int i = 0; i + 4 <= b.length(); i += 4) { int st = hx(b, i), v = hx(b, i + 2); if (st >= 0 && st < STEPS && v >= 0) s.chord[k / 4][k % 4][st] = (byte) clamp(v, 0, Harmony.CHORDS.length); } }
+            JSONArray cu = o.optJSONArray("cut");
+            if (cu != null) for (int k = 0; k < Math.min(cu.length(), PATTERNS * 8); k++) { String b = cu.optString(k, ""); for (int i = 0; i + 4 <= b.length(); i += 4) { int st = hx(b, i), v = hx(b, i + 2); if (st >= 0 && st < STEPS && v >= 0) s.cut[k / 8][k % 8][st] = (byte) clamp(v, 0, STEPS); } }
+            JSONArray fa = o.optJSONArray("fx");
+            if (fa != null) for (int i = 0; i < Math.min(fa.length(), STRIPS); i++) { JSONArray b = fa.optJSONArray(i); if (b == null) continue; for (int k = 0; k < Math.min(b.length(), KNOBS); k++) s.fx[i][k] = num(b.optDouble(k, USUAL[k]), k == PLACE ? -1 : 0, k == LEVEL ? 1.5f : 1, USUAL[k]); }
             s.songBars = clamp(o.optInt("songBars", 16), 4, MAX_BARS);
             s.attack = num(o.optDouble("attack", .35), 0, 1, .35f); s.release = num(o.optDouble("release", .35), 0, 1, .35f); s.makeup = num(o.optDouble("makeup", 0), -12, 12, 0);
             JSONArray la = o.optJSONArray("lanes");
@@ -394,6 +473,7 @@ final class SynthSong {
             System.arraycopy(m.ra[t], 0, ratchet[p][t], 0, STEPS);
         }
         for (byte[] a : chord[p]) Arrays.fill(a, (byte) 0);
+        for (byte[] a : cut[p]) Arrays.fill(a, (byte) 0);
         for (int t = 0; t < TRACKS; t++) System.arraycopy(m.v[t], 0, vel[p][t], 0, STEPS);
         bars = 4;
         bpm = m.bpm;

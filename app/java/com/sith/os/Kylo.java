@@ -14,7 +14,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -24,7 +23,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import rikka.shizuku.Shizuku;
 
 /** Removes the phone's built-in apps for this user and brings them back. Only built-in apps: those can always be restored. */
 final class Kylo {
@@ -68,23 +66,16 @@ final class Kylo {
         return s;
     }
 
-    /** 0 ready, 1 not installed, 2 not running, 3 not allowed yet. */
-    static int access(Context c) {
-        try { if (Shizuku.pingBinder()) return Shizuku.isPreV11() ? 2 : Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED ? 0 : 3; } catch (RuntimeException ignored) {}
-        try { c.getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0); return 2; } catch (PackageManager.NameNotFoundException e) { return 1; }
-    }
+    /** Whether Revan is there to do it. Off the main thread. */
+    static boolean ready(Context c) { return Revan.awake(Linux.key(c)) != null; }
     /** Removes or restores one app for this user. Null when it worked, else why not. Off the main thread. */
-    static String set(Item i, boolean remove) {
+    static String set(Context c, Item i, boolean remove) {
         if (remove && i.risk == NEVER || !i.pkg.matches("[A-Za-z0-9_.]+")) return "Kylo keeps this one";
         String user = "" + Process.myUid() / 100000; String[] cmd = remove ? new String[]{"pm", "uninstall", "--user", user, i.pkg} : new String[]{"cmd", "package", "install-existing", "--user", user, i.pkg};
-        try { String s = run(cmd), l = s.toLowerCase(Locale.ROOT); return remove ? l.contains("success") ? null : tidy(s) : l.contains("installed for user") || l.contains("success") ? null : tidy(s); }
-        catch (Exception e) { return e.getMessage() == null ? "Shizuku didn't answer" : e.getMessage(); }
+        try { String s = run(c, cmd), l = s.toLowerCase(Locale.ROOT); return remove ? l.contains("success") ? null : tidy(s) : l.contains("installed for user") || l.contains("success") ? null : tidy(s); }
+        catch (Exception e) { return e.getMessage() == null ? "Revan didn't answer" : e.getMessage(); }
     }
     private static String tidy(String s) { s = s.trim(); return s.isEmpty() ? "Android refused" : s.length() > 120 ? s.substring(0, 120) : s; }
-    private static String run(String[] cmd) throws Exception {
-        Method m = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class); m.setAccessible(true); java.lang.Process p = (java.lang.Process) m.invoke(null, cmd, null, null);
-        StringBuilder s = new StringBuilder(); byte[] b = new byte[4096]; for (InputStream in : new InputStream[]{p.getInputStream(), p.getErrorStream()}) for (int n; (n = in.read(b)) > 0; ) s.append(new String(b, 0, n, StandardCharsets.UTF_8));
-        p.waitFor(); p.destroy(); return s.toString();
-    }
+    private static String run(Context c, String[] cmd) throws java.io.IOException { Revan.Out o = Revan.run(Linux.key(c), cmd); return o.text + o.error; }
     private Kylo() {}
 }

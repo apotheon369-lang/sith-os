@@ -27,9 +27,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Home screen pager: TodayView on page 0, then 4x5 icon grids with widgets on page 1. */
+/** Home screen pager: TodayView on page 0, then 4x5 grids like iOS: icons and widgets in order, each in the first place it fits. Page 1 starts under the clock. */
 final class HomePager extends FrameLayout implements Live {
-    private static final int COLS = 4;
+    private static final int COLS = WidgetGrid.COLS;
     private static final int ROWS = 5;
     private static final int PAGE1_START_ROW = 2;
     private static final int PAGE1_CAP = COLS * (ROWS - PAGE1_START_ROW);
@@ -48,6 +48,8 @@ final class HomePager extends FrameLayout implements Live {
 
     private final Host host;
     private final TodayView todayView;
+    private final WidgetKit kit;
+    private final GhostView ghost;
     private final ClockWidget clockWidget;
     private final VitalsWidget vitalsWidget;
     private final PageDotsView dotsView;
@@ -161,10 +163,23 @@ final class HomePager extends FrameLayout implements Live {
         @Override public void run() {
             if (pressedItem == null || gesture != GESTURE_NONE || editing) return;
             longPressFired = true;
+            float up = pressedItem.item.big() ? 1.03f : 1.08f;
             pressedItem.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            pressedItem.animate().scaleX(1.08f).scaleY(1.08f).alpha(1f).setDuration(180).setInterpolator(T.OUT).start();
+            pressedItem.animate().scaleX(up).scaleY(up).alpha(1f).setDuration(180).setInterpolator(T.OUT).start();
             ViewParent p = getParent();
             if (p != null) p.requestDisallowInterceptTouchEvent(true);
+        }
+    };
+
+    /** Held on an empty spot. */
+    private final Runnable emptyTask = new Runnable() {
+        @Override public void run() {
+            if (gesture != GESTURE_NONE || editing || currentPage < 1 || activePointerId == MotionEvent.INVALID_POINTER_ID) return;
+            activePointerId = MotionEvent.INVALID_POINTER_ID;
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            host.show(new WidgetMenu(getContext(), host, "Home screen")
+                    .row("Add a widget", "plus", false, () -> host.show(new WidgetPicker(getContext(), host), 'b'))
+                    .row("Move or remove things", "edit", false, () -> startEditing()), 'f');
         }
     };
 
@@ -198,6 +213,7 @@ final class HomePager extends FrameLayout implements Live {
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             new SharedPreferences.OnSharedPreferenceChangeListener() {
                 @Override public void onSharedPreferenceChanged(SharedPreferences sp, String key) {
+                    if (WidgetKit.QUEUE.equals(key)) post(() -> takeQueue());
                     if (Store.LABELS.equals(key) || Store.MOTION.equals(key)) {
                         readPrefs();
                         refreshItemBindings();
@@ -224,6 +240,7 @@ final class HomePager extends FrameLayout implements Live {
 
         readPrefs();
 
+        this.kit = new WidgetKit(c, h);
         this.todayView = new TodayView(c, h);
         addView(todayView);
 
@@ -251,12 +268,108 @@ final class HomePager extends FrameLayout implements Live {
         dragOverlay.setFocusable(false);
         addView(dragOverlay);
 
+        this.ghost = new GhostView(c);
+        ghost.setVisibility(INVISIBLE);
+        addView(ghost);
+
         loadPagesFromStore();
         if (pages.isEmpty()) pages.add(new ArrayList<Item>());
         if (!host.apps().isEmpty()) {
             syncAppsInternal();
         }
         rebuildPageViews();
+        Set<Integer> ids = new HashSet<>();
+        for (ArrayList<Item> l : pages) for (Item it : l) if (it.widget != 0) ids.add(it.widget);
+        JSONArray q = h.store().array(WidgetKit.QUEUE);
+        for (int i = 0; i < q.length(); i++) if (q.optJSONObject(i) != null) ids.add(q.optJSONObject(i).optInt("widget"));
+        kit.sweep(ids);
+    }
+
+    // ---- Widgets on the grid ----
+
+    /** Places what the picker, or another app's Add button, left for us. */
+    private void takeQueue() {
+        if (gesture == GESTURE_DRAGGING) { postDelayed(() -> takeQueue(), 500); return; }
+        JSONArray q = host.store().array(WidgetKit.QUEUE);
+        if (q.length() == 0) return;
+        host.store().put(WidgetKit.QUEUE, new JSONArray());
+        int page = -1;
+        for (int i = 0; i < q.length(); i++) {
+            JSONObject o = q.optJSONObject(i);
+            Item it = o == null ? null : Item.widget(o);
+            if (it != null) page = placeWidget(it);
+        }
+        if (page < 0) return;
+        savePages();
+        rebuildPageViews();
+        springToPage(page + 1, 0f);
+    }
+
+    /** On the page being looked at if there is room, else on the next one with room. */
+    private int placeWidget(Item it) {
+        for (int p = Math.max(0, currentPage - 1); p < pages.size(); p++) {
+            if (fits(p, it)) { pages.get(p).add(it); return p; }
+        }
+        ArrayList<Item> np = new ArrayList<>();
+        np.add(it);
+        pages.add(np);
+        return pages.size() - 1;
+    }
+
+    private static int rows(int dataPage) { return dataPage == 0 ? ROWS - PAGE1_START_ROW : ROWS; }
+
+    private static int[] pack(List<Item> l, int rows) {
+        int n = l.size(); int[] w = new int[n], h = new int[n];
+        for (int i = 0; i < n; i++) { w[i] = l.get(i).w(); h[i] = l.get(i).h(); }
+        return WidgetGrid.pack(w, h, n, rows);
+    }
+
+    /** Whether everything on a page has a place, with one more item if it isn't null. */
+    private boolean fits(int dataPage, Item more) {
+        ArrayList<Item> l = new ArrayList<>(pages.get(dataPage));
+        if (more != null) l.add(more);
+        for (int at : pack(l, rows(dataPage))) if (at < 0) return false;
+        return true;
+    }
+
+    /** Moves what no longer fits on a page to the start of the next one. */
+    private void settle(int dataPage) {
+        for (int p = dataPage; p < pages.size(); p++) {
+            ArrayList<Item> l = pages.get(p), over = new ArrayList<>();
+            for (int i = l.size() - 1; i >= 0; i--) if (l.get(i).h() > rows(p)) over.add(0, l.remove(i));
+            while (!fits(p, null)) over.add(0, l.remove(l.size() - 1));
+            if (over.isEmpty()) return;
+            if (p + 1 >= pages.size()) pages.add(new ArrayList<Item>());
+            pages.get(p + 1).addAll(0, over);
+        }
+    }
+
+    private void widgetMenu(final Item it) {
+        WidgetMenu m = new WidgetMenu(getContext(), host, kit.name(it.widget, it.card));
+        for (int s = 0; s < WidgetGrid.SIZES.length; s++) {
+            final int size = s;
+            m.row(WidgetGrid.NAMES[s], "grid", s == it.size, () -> resize(it, size));
+        }
+        m.row("Move or remove things", "edit", false, () -> startEditing());
+        m.row("Remove widget", "trash", false, () -> removeFromHome(it));
+        host.show(m, 'f');
+    }
+
+    private void resize(Item it, int size) {
+        if (it.size == size) return;
+        int p = pageOf(it);
+        if (p < 0) return;
+        it.size = size;
+        settle(p);
+        pruneEmptyPages();
+        savePages();
+        rebuildPageViews();
+        springToPage(pageOf(it) + 1, 0f);
+    }
+
+    private int pageOf(Item it) {
+        for (int p = 0; p < pages.size(); p++) if (pages.get(p).contains(it)) return p;
+        return -1;
     }
 
     // ---- Required API ----
@@ -295,7 +408,7 @@ final class HomePager extends FrameLayout implements Live {
             ArrayList<Item> list = pages.get(p);
             for (int i = 0; i < list.size(); i++) {
                 Item it = list.get(i);
-                if (!it.isFolder && key.equals(it.key)) {
+                if (key.equals(it.key)) {
                     springToPage(p + 1, 0f);
                     return;
                 }
@@ -319,6 +432,8 @@ final class HomePager extends FrameLayout implements Live {
         readPrefs();
         NoticeService.watch(noticeWatcher);
         host.store().onChange(prefListener);
+        kit.show();
+        takeQueue();
         todayView.onShow();
         clockWidget.onShow();
         vitalsWidget.onShow();
@@ -334,6 +449,7 @@ final class HomePager extends FrameLayout implements Live {
         host.store().off(prefListener);
         removeCallbacks(badgeRefreshUi);
         removeCallbacks(longPressTask);
+        removeCallbacks(emptyTask);
         removeCallbacks(dwellTask);
         removeCallbacks(edgeTurnTask);
         if (gesture == GESTURE_DRAGGING) cancelDrag();
@@ -350,6 +466,7 @@ final class HomePager extends FrameLayout implements Live {
         pressedItem = null;
         longPressFired = false;
         gesture = GESTURE_NONE;
+        kit.hide();
         todayView.onHide();
         clockWidget.onHide();
         vitalsWidget.onHide();
@@ -413,6 +530,11 @@ final class HomePager extends FrameLayout implements Live {
                     list.add(Item.app(appKey));
                     continue;
                 }
+                Item placed = Item.widget(obj);
+                if (placed != null) {
+                    list.add(placed);
+                    continue;
+                }
                 if (obj.has("folder")) {
                     String fname = obj.optString("folder", "Folder");
                     if (fname.trim().isEmpty()) fname = "Folder";
@@ -447,7 +569,10 @@ final class HomePager extends FrameLayout implements Live {
                 Item it = list.get(i);
                 JSONObject obj = new JSONObject();
                 try {
-                    if (it.isFolder) {
+                    if (it.big()) {
+                        if (it.card != null) obj.put("card", it.card); else obj.put("widget", it.widget);
+                        obj.put("size", it.size);
+                    } else if (it.isFolder) {
                         obj.put("folder", it.name);
                         JSONArray fArr = new JSONArray();
                         for (int k = 0; k < it.apps.size(); k++) {
@@ -499,6 +624,7 @@ final class HomePager extends FrameLayout implements Live {
             ArrayList<Item> list = pages.get(p);
             for (int i = list.size() - 1; i >= 0; i--) {
                 Item it = list.get(i);
+                if (it.big()) continue;
                 if (it.isFolder) {
                     for (int k = it.apps.size() - 1; k >= 0; k--) {
                         String ak = it.apps.get(k);
@@ -669,7 +795,7 @@ final class HomePager extends FrameLayout implements Live {
     private int appendItemToPages(Item item) {
         if (pages.isEmpty()) pages.add(new ArrayList<Item>());
         int last = pages.size() - 1;
-        if (pages.get(last).size() < pageCapacity(last)) {
+        if (fits(last, item)) {
             pages.get(last).add(item);
             return last;
         }
@@ -684,13 +810,7 @@ final class HomePager extends FrameLayout implements Live {
         ArrayList<Item> list = pages.get(dataPage);
         int clamped = Math.max(0, Math.min(slot, list.size()));
         list.add(clamped, item);
-        int p = dataPage;
-        while (p < pages.size() && pages.get(p).size() > pageCapacity(p)) {
-            Item overflow = pages.get(p).remove(pages.get(p).size() - 1);
-            if (p + 1 >= pages.size()) pages.add(new ArrayList<Item>());
-            pages.get(p + 1).add(0, overflow);
-            p++;
-        }
+        settle(dataPage);
     }
 
     private boolean pruneEmptyPages() {
@@ -802,6 +922,7 @@ final class HomePager extends FrameLayout implements Live {
         dragOverlay.measure(
                 MeasureSpec.makeMeasureSpec(cellW, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(cellH, MeasureSpec.EXACTLY));
+        ghost.measure(wSpec, pSpec);
     }
 
     @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
@@ -824,6 +945,7 @@ final class HomePager extends FrameLayout implements Live {
         int cellW = Math.max(1, (w - padX * 2) / COLS);
         int cellH = Math.max(1, (pageH - padTop) / ROWS);
         dragOverlay.layout(0, 0, cellW, cellH);
+        ghost.layout(0, 0, w, pageH);
 
         if (!positionedOnce && w > 0) {
             positionedOnce = true;
@@ -988,6 +1110,8 @@ final class HomePager extends FrameLayout implements Live {
                 downY = lastY = ev.getY();
                 gesture = GESTURE_NONE;
                 initVelocity(ev);
+                removeCallbacks(emptyTask);
+                if (!editing && currentPage >= 1) postDelayed(emptyTask, LONG_PRESS_MS);
                 return true;
 
             case MotionEvent.ACTION_MOVE: {
@@ -1006,6 +1130,7 @@ final class HomePager extends FrameLayout implements Live {
                     float dy = y - downY;
                     float adx = Math.abs(dx);
                     float ady = Math.abs(dy);
+                    if (Math.max(adx, ady) > touchSlop) removeCallbacks(emptyTask);
                     if (ady > touchSlop && ady >= adx) {
                         gesture = GESTURE_VERTICAL;
                         return false;
@@ -1051,6 +1176,7 @@ final class HomePager extends FrameLayout implements Live {
             }
 
             case MotionEvent.ACTION_UP: {
+                removeCallbacks(emptyTask);
                 if (gesture == GESTURE_DRAGGING) {
                     finishDrag();
                 } else if (gesture == GESTURE_PAGING) {
@@ -1067,6 +1193,7 @@ final class HomePager extends FrameLayout implements Live {
             }
 
             case MotionEvent.ACTION_CANCEL: {
+                removeCallbacks(emptyTask);
                 if (gesture == GESTURE_DRAGGING) {
                     cancelDrag();
                 } else if (gesture == GESTURE_PAGING) {
@@ -1150,6 +1277,8 @@ final class HomePager extends FrameLayout implements Live {
         dwellSlot = -1;
         dwellMerge = false;
 
+        if (draggedItem.big()) ghost.lift(sourceView);
+
         // Hide original cell without requestLayout
         sourceView.setVisibility(INVISIBLE);
         sourceView.setScaleX(1f);
@@ -1160,7 +1289,8 @@ final class HomePager extends FrameLayout implements Live {
 
         // Bind drag overlay once at start of drag (zero requestLayout)
         dragOverlay.bind(draggedItem, dataPage);
-        dragOverlay.setVisibility(VISIBLE);
+        dragOverlay.setVisibility(draggedItem.big() ? INVISIBLE : VISIBLE);
+        ghost.setVisibility(draggedItem.big() ? VISIBLE : INVISIBLE);
         dragOverlay.setAlpha(0.94f);
         dragOverlay.setRotation(0f);
 
@@ -1172,6 +1302,8 @@ final class HomePager extends FrameLayout implements Live {
 
         dragOverlay.setTranslationX(slotX);
         dragOverlay.setTranslationY(slotY);
+        ghost.setTranslationX(slotX);
+        ghost.setTranslationY(slotY);
         dragOverlay.setScaleX(1.06f);
         dragOverlay.setScaleY(1.06f);
         dragOverlay.animate().scaleX(1.13f).scaleY(1.13f).setDuration(180).setInterpolator(T.OUT).start();
@@ -1183,6 +1315,8 @@ final class HomePager extends FrameLayout implements Live {
     private void updateDrag(float x, float y) {
         dragOverlay.setTranslationX(x + dragOffsetX);
         dragOverlay.setTranslationY(y + dragOffsetY);
+        ghost.setTranslationX(x + dragOffsetX);
+        ghost.setTranslationY(y + dragOffsetY);
 
         // Edge page-turn detection
         int w = getWidth();
@@ -1214,9 +1348,9 @@ final class HomePager extends FrameLayout implements Live {
 
         // Hover over center of an existing item to create/add to a folder
         boolean wantMerge = false;
-        if (!draggedItem.isFolder) {
+        if (draggedItem.key != null) {
             Item candidate = itemAtVisualSlot(dataPage, vSlot);
-            if (candidate != null) {
+            if (candidate != null && !candidate.big()) {
                 float ix = grid.slotLeft(vSlot) + grid.cellW * 0.5f;
                 float iy = grid.slotTop(vSlot) + grid.iconCenterOffsetY();
                 double dist = Math.hypot(centerX - ix, centerY - iy);
@@ -1262,7 +1396,7 @@ final class HomePager extends FrameLayout implements Live {
         if (dataPage < 0 || dataPage >= pages.size() || dataPage >= gridViews.size()) return;
         PageGrid grid = gridViews.get(dataPage);
 
-        if (dwellMerge && !draggedItem.isFolder) {
+        if (dwellMerge && draggedItem.key != null) {
             Item candidate = itemAtVisualSlot(dataPage, dwellSlot);
             if (candidate != null) {
                 mergeTarget = candidate;
@@ -1369,7 +1503,7 @@ final class HomePager extends FrameLayout implements Live {
         int targetPage = mergeTargetPage;
         clearMergeTarget();
 
-        if (targetFolderHost != null && !dropped.isFolder && targetPage >= 0 && targetPage < pages.size()) {
+        if (targetFolderHost != null && !targetFolderHost.big() && dropped.key != null && targetPage >= 0 && targetPage < pages.size()) {
             ArrayList<Item> list = pages.get(targetPage);
             int hostIdx = list.indexOf(targetFolderHost);
             if (hostIdx >= 0) {
@@ -1441,6 +1575,7 @@ final class HomePager extends FrameLayout implements Live {
     private void hideDragOverlay() {
         dragOverlay.animate().cancel();
         dragOverlay.setVisibility(INVISIBLE);
+        ghost.drop();
         dragOverlay.setScaleX(1f);
         dragOverlay.setScaleY(1f);
     }
@@ -1498,6 +1633,7 @@ final class HomePager extends FrameLayout implements Live {
     private void removeFromHome(Item item) {
         T.tick(this);
         removeItem(item);
+        if (item.big()) kit.remove(item.widget, item.card);
         pruneEmptyPages();
         savePages();
         rebuildPageViews();
@@ -1515,6 +1651,22 @@ final class HomePager extends FrameLayout implements Live {
         String key;
         String name;
         ArrayList<String> apps;
+        /** A widget: Android's id of it, or the name of a ~/widgets file; and which of WidgetGrid.SIZES. */
+        int widget, size;
+        String card;
+
+        boolean big() { return widget != 0 || card != null; }
+        int w() { return big() ? WidgetGrid.SIZES[size][0] : 1; }
+        int h() { return big() ? WidgetGrid.SIZES[size][1] : 1; }
+
+        /** From what is stored, or null when it isn't a widget. */
+        static Item widget(JSONObject o) {
+            Item it = new Item(false);
+            it.widget = o.optInt("widget");
+            it.card = o.has("card") ? o.optString("card") : null;
+            it.size = Math.max(0, Math.min(WidgetGrid.SIZES.length - 1, o.optInt("size")));
+            return it.big() ? it : null;
+        }
 
         private Item(boolean isFolder) {
             this.isFolder = isFolder;
@@ -1542,6 +1694,10 @@ final class HomePager extends FrameLayout implements Live {
         final ArrayList<ItemView> itemViews = new ArrayList<>();
         View leftWidget, rightWidget;
         float cellW, cellH;
+        /** The place kept free for what is being dragged, the view it left, and where everything shown sits. */
+        int hole = -1;
+        ItemView skip;
+        int[] at = new int[0], ws = new int[0], hs = new int[0];
 
         PageGrid(Context c, int dataPage) {
             super(c);
@@ -1563,6 +1719,8 @@ final class HomePager extends FrameLayout implements Live {
                 removeView(itemViews.get(i));
             }
             itemViews.clear();
+            hole = -1;
+            skip = null;
             for (int i = 0; i < items.size(); i++) {
                 ItemView iv = new ItemView(getContext(), false);
                 iv.bind(items.get(i), dataPage);
@@ -1595,7 +1753,7 @@ final class HomePager extends FrameLayout implements Live {
             for (int i = 0; i < itemViews.size(); i++) {
                 ItemView iv = itemViews.get(i);
                 if (iv.getVisibility() == VISIBLE) {
-                    float angle = (float) (Math.sin(timeSec * 22.0 + i * 1.15) * 1.5);
+                    float angle = (float) (Math.sin(timeSec * 22.0 + i * 1.15) * (iv.item.big() ? 0.4 : 1.5));
                     iv.setRotation(angle);
                 }
             }
@@ -1607,13 +1765,16 @@ final class HomePager extends FrameLayout implements Live {
             }
         }
 
+        /** The cell of something shown; past the last one, the row under the page. */
+        private int cellOf(int slot) { return slot >= 0 && slot < at.length && at[slot] >= 0 ? at[slot] : rows(dataPage) * COLS; }
+
         float slotLeft(int slot) {
-            int col = slot % COLS;
+            int col = cellOf(slot) % COLS;
             return padX + col * cellW;
         }
 
         float slotTop(int slot) {
-            int row = startRow + slot / COLS;
+            int row = startRow + cellOf(slot) / COLS;
             return padTop + row * cellH;
         }
 
@@ -1629,21 +1790,35 @@ final class HomePager extends FrameLayout implements Live {
             col = Math.max(0, Math.min(COLS - 1, col));
             int row = (int) ((y - padTop) / cellH);
             row = Math.max(startRow, Math.min(ROWS - 1, row));
-            return (row - startRow) * COLS + col;
+            return WidgetGrid.indexAt((row - startRow) * COLS + col, at, ws, hs, at.length);
         }
 
         /** Moves item views via translation only (zero requestLayout during drag). */
         void layoutSlotsAnimated(int reservedHoleSlot, ItemView skipView) {
+            hole = reservedHoleSlot;
+            skip = skipView;
+            arrange(motionEnabled);
+        }
+
+        private void arrange(boolean smooth) {
+            ArrayList<Item> order = new ArrayList<>();
+            for (int i = 0; i < itemViews.size(); i++) if (itemViews.get(i) != skip) order.add(itemViews.get(i).item);
+            boolean kept = hole >= 0 && draggedItem != null;
+            if (kept) order.add(Math.min(hole, order.size()), draggedItem);
+            at = pack(order, rows(dataPage));
+            ws = new int[at.length];
+            hs = new int[at.length];
+            for (int i = 0; i < at.length; i++) { ws[i] = order.get(i).w(); hs[i] = order.get(i).h(); }
             int visual = 0;
             for (int i = 0; i < itemViews.size(); i++) {
                 ItemView iv = itemViews.get(i);
-                if (iv == skipView || iv.getVisibility() != VISIBLE) continue;
-                if (reservedHoleSlot >= 0 && visual == reservedHoleSlot) {
+                if (iv == skip) continue;
+                if (kept && visual == hole) {
                     visual++;
                 }
                 float tx = slotLeft(visual);
                 float ty = slotTop(visual);
-                if (motionEnabled) {
+                if (smooth) {
                     iv.animate().translationX(tx).translationY(ty).setDuration(200).setInterpolator(T.OUT).start();
                 } else {
                     iv.setTranslationX(tx);
@@ -1670,10 +1845,9 @@ final class HomePager extends FrameLayout implements Live {
                 rightWidget.measure(ws, hs);
             }
 
-            int cwSpec = MeasureSpec.makeMeasureSpec(Math.round(cellW), MeasureSpec.EXACTLY);
-            int chSpec = MeasureSpec.makeMeasureSpec(Math.round(cellH), MeasureSpec.EXACTLY);
             for (int i = 0; i < itemViews.size(); i++) {
-                itemViews.get(i).measure(cwSpec, chSpec);
+                Item it = itemViews.get(i).item;
+                itemViews.get(i).measure(MeasureSpec.makeMeasureSpec(Math.round(cellW * it.w()), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(Math.round(cellH * it.h()), MeasureSpec.EXACTLY));
             }
         }
 
@@ -1691,14 +1865,47 @@ final class HomePager extends FrameLayout implements Live {
                 rightWidget.layout(rx, padTop, rx + wW, padTop + wH);
             }
 
-            int cw = Math.round(cellW);
-            int ch = Math.round(cellH);
             for (int i = 0; i < itemViews.size(); i++) {
                 ItemView iv = itemViews.get(i);
-                iv.layout(0, 0, cw, ch);
-                iv.setTranslationX(slotLeft(i));
-                iv.setTranslationY(slotTop(i));
+                iv.layout(0, 0, iv.getMeasuredWidth(), iv.getMeasuredHeight());
             }
+            arrange(false); // widgets ask for a layout whenever they change, also during a drag
+        }
+    }
+
+    // ---- A picture of the widget being dragged ----
+
+    private static final class GhostView extends View {
+        private android.graphics.Bitmap pic;
+        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        GhostView(Context c) {
+            super(c);
+            paint.setAlpha(235);
+        }
+
+        void lift(View v) {
+            pic = null;
+            try {
+                pic = android.graphics.Bitmap.createBitmap(Math.max(1, v.getWidth()), Math.max(1, v.getHeight()), android.graphics.Bitmap.Config.ARGB_8888);
+                v.draw(new Canvas(pic));
+            } catch (RuntimeException | OutOfMemoryError e) { // pictures in graphics memory can't be drawn here
+                if (pic != null) {
+                    Drawable d = T.plate(26);
+                    d.setBounds(T.dp(6), T.dp(6), pic.getWidth() - T.dp(6), pic.getHeight() - T.dp(6));
+                    d.draw(new Canvas(pic));
+                }
+            }
+            invalidate();
+        }
+
+        void drop() {
+            pic = null;
+            setVisibility(INVISIBLE);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (pic != null) canvas.drawBitmap(pic, 0, 0, paint);
         }
     }
 
@@ -1718,6 +1925,7 @@ final class HomePager extends FrameLayout implements Live {
         Item item;
         int dataPage = -1;
         private float cellDownX, cellDownY;
+        private View big;
 
         ItemView(Context c, boolean isOverlay) {
             super(c);
@@ -1802,9 +2010,64 @@ final class HomePager extends FrameLayout implements Live {
             }
         }
 
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            if (big != null) big.measure(MeasureSpec.makeMeasureSpec(Math.max(1, getMeasuredWidth() - T.dp(12)), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(Math.max(1, getMeasuredHeight() - T.dp(12)), MeasureSpec.EXACTLY));
+        }
+
+        /** A list inside the widget scrolls: then this isn't a long press. */
+        @Override public void requestDisallowInterceptTouchEvent(boolean no) {
+            if (no && item != null && item.big()) HomePager.this.removeCallbacks(longPressTask);
+            super.requestDisallowInterceptTouchEvent(no);
+        }
+
+        /** A widget handles its own taps, so its long press is noticed here, over its buttons too. */
+        @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (isOverlay || item == null || !item.big()) return false;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (editing) return !(ev.getX() < minusTarget.getRight() && ev.getY() < minusTarget.getBottom());
+                    cellDownX = ev.getX();
+                    cellDownY = ev.getY();
+                    pressedItem = this;
+                    longPressFired = false;
+                    HomePager.this.removeCallbacks(longPressTask);
+                    HomePager.this.postDelayed(longPressTask, LONG_PRESS_MS);
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    if (longPressFired) return true;
+                    if (Math.hypot(ev.getX() - cellDownX, ev.getY() - cellDownY) > touchSlop) HomePager.this.removeCallbacks(longPressTask);
+                    return false;
+                case MotionEvent.ACTION_UP:
+                    HomePager.this.removeCallbacks(longPressTask);
+                    boolean held = longPressFired;
+                    longPressFired = false;
+                    if (pressedItem == this) pressedItem = null;
+                    if (held) {
+                        restorePressScale();
+                        widgetMenu(item);
+                    }
+                    return held;
+                case MotionEvent.ACTION_CANCEL:
+                    HomePager.this.removeCallbacks(longPressTask);
+                    return false;
+            }
+            return false;
+        }
+
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             int cw = r - l;
             int ch = b - t;
+            if (big != null) {
+                int in = T.dp(6);
+                big.layout(in, in, in + big.getMeasuredWidth(), in + big.getMeasuredHeight());
+                minusTarget.layout(0, 0, T.dp(48), T.dp(48));
+                if (item.widget != 0) {
+                    final int id = item.widget, bw = big.getMeasuredWidth(), bh = big.getMeasuredHeight();
+                    post(() -> kit.sized(id, bw, bh));
+                }
+                return;
+            }
             int iconPx = T.dp(60);
             int gap = T.dp(6);
             int labelH = showLabels ? T.dp(18) : 0;
@@ -1834,6 +2097,25 @@ final class HomePager extends FrameLayout implements Live {
             this.dataPage = dataPage;
             if (it == null) return;
 
+            if (it.big()) {
+                iconFrame.setVisibility(INVISIBLE);
+                label.setVisibility(INVISIBLE);
+                badge.setVisibility(INVISIBLE);
+                String name = kit.name(it.widget, it.card);
+                setContentDescription(name);
+                minusTarget.setContentDescription("Remove " + name);
+                View v = isOverlay ? null : kit.view(it.widget, it.card);
+                if (v != big) {
+                    if (big != null) removeView(big);
+                    big = v;
+                    detachFromParent(v);
+                    addView(v, 0, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+                    if (it.card != null) kit.revive(it.card);
+                }
+                return;
+            }
+            iconFrame.setVisibility(VISIBLE);
+
             if (it.isFolder) {
                 appIcon.setVisibility(INVISIBLE);
                 folderPreview.setVisibility(VISIBLE);
@@ -1862,7 +2144,7 @@ final class HomePager extends FrameLayout implements Live {
         }
 
         void updateBadge() {
-            if (isOverlay || item == null) return;
+            if (isOverlay || item == null || item.big()) return;
             int count = 0;
             if (item.isFolder) {
                 Set<String> pkgs = new HashSet<>();
@@ -1928,7 +2210,7 @@ final class HomePager extends FrameLayout implements Live {
                     pressedItem = this;
                     longPressFired = false;
                     if (!editing) {
-                        animate().scaleX(0.94f).scaleY(0.94f).alpha(0.84f).setDuration(90).setInterpolator(T.OUT).start();
+                        if (!item.big()) animate().scaleX(0.94f).scaleY(0.94f).alpha(0.84f).setDuration(90).setInterpolator(T.OUT).start();
                         HomePager.this.removeCallbacks(longPressTask);
                         HomePager.this.postDelayed(longPressTask, LONG_PRESS_MS);
                     }
@@ -1950,6 +2232,10 @@ final class HomePager extends FrameLayout implements Live {
                     if (pressedItem == this) pressedItem = null;
                     restorePressScale();
 
+                    if (item.big()) {
+                        if (wasLong || editing && Math.hypot(ev.getX() - cellDownX, ev.getY() - cellDownY) <= touchSlop) widgetMenu(item);
+                        return true;
+                    }
                     if (wasLong) {
                         if (!item.isFolder) {
                             App app = host.app(item.key);
