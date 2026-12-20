@@ -6,10 +6,12 @@ import java.util.List;
 /** Scales, chords and progressions. Pure data and arithmetic. */
 final class Harmony {
     static final String[] SCALES = {"major", "minor", "harmonic minor", "melodic minor", "dorian", "phrygian", "lydian", "mixolydian", "locrian", "blues", "major blues", "minor pentatonic", "major pentatonic",
-        "phrygian dominant", "hungarian minor", "double harmonic", "neapolitan minor", "lydian dominant", "altered", "bebop", "hirajoshi", "whole tone", "diminished", "chromatic"};
+        "phrygian dominant", "hungarian minor", "double harmonic", "neapolitan minor", "lydian dominant", "altered", "bebop", "hirajoshi", "whole tone", "diminished", "chromatic",
+        "insen", "iwato", "yo", "kumoi", "pelog", "slendro", "persian", "ukrainian dorian", "todi", "marwa", "purvi", "malkauns", "hamsadhwani", "charukeshi", "jog", "ambassel", "bati", "anchihoye", "harmonic major", "enigmatic", "prometheus", "romanian major", "augmented"};
     static final int[][] STEPS = {{0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10}, {0, 2, 3, 5, 7, 8, 11}, {0, 2, 3, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 9, 10}, {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 6, 7, 9, 11}, {0, 2, 4, 5, 7, 9, 10}, {0, 1, 3, 5, 6, 8, 10},
         {0, 3, 5, 6, 7, 10}, {0, 2, 3, 4, 7, 9}, {0, 3, 5, 7, 10}, {0, 2, 4, 7, 9}, {0, 1, 4, 5, 7, 8, 10}, {0, 2, 3, 6, 7, 8, 11}, {0, 1, 4, 5, 7, 8, 11}, {0, 1, 3, 5, 7, 8, 11}, {0, 2, 4, 6, 7, 9, 10}, {0, 1, 3, 4, 6, 8, 10},
-        {0, 2, 4, 5, 7, 9, 10, 11}, {0, 2, 3, 7, 8}, {0, 2, 4, 6, 8, 10}, {0, 2, 3, 5, 6, 8, 9, 11}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}};
+        {0, 2, 4, 5, 7, 9, 10, 11}, {0, 2, 3, 7, 8}, {0, 2, 4, 6, 8, 10}, {0, 2, 3, 5, 6, 8, 9, 11}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+        {0, 1, 5, 7, 10}, {0, 1, 5, 6, 10}, {0, 2, 5, 7, 9}, {0, 2, 3, 7, 9}, {0, 1, 3, 7, 8}, {0, 2, 5, 7, 10}, {0, 1, 4, 5, 6, 8, 11}, {0, 2, 3, 6, 7, 9, 10}, {0, 1, 3, 6, 7, 8, 11}, {0, 1, 4, 6, 7, 9, 11}, {0, 1, 4, 6, 7, 8, 11}, {0, 3, 5, 8, 10}, {0, 2, 4, 7, 11}, {0, 2, 4, 5, 7, 8, 10}, {0, 3, 4, 5, 7, 10}, {0, 1, 5, 7, 8}, {0, 4, 5, 7, 11}, {0, 1, 5, 6, 9}, {0, 2, 4, 5, 7, 8, 11}, {0, 1, 4, 6, 8, 10, 11}, {0, 2, 4, 6, 9, 10}, {0, 1, 4, 6, 7, 9, 10}, {0, 3, 4, 7, 8, 11}};
     static final String[] CHORDS = {"major", "minor", "diminished", "augmented", "7", "major 7", "minor 7", "half diminished", "diminished 7", "sus2", "sus4", "6", "minor 6", "9", "major 9", "minor 9", "add9", "minor add9", "minor major 7", "7 sharp 9", "7 flat 9", "power", "11", "13"};
     private static final String[] SUFFIX = {"", "m", "dim", "aug", "7", "maj7", "m7", "m7b5", "dim7", "sus2", "sus4", "6", "m6", "9", "maj9", "m9", "add9", "madd9", "m(maj7)", "7#9", "7b9", "5", "11", "13"};
     static final int[][] TONES = {{0, 4, 7}, {0, 3, 7}, {0, 3, 6}, {0, 4, 8}, {0, 4, 7, 10}, {0, 4, 7, 11}, {0, 3, 7, 10}, {0, 3, 6, 10}, {0, 3, 6, 9}, {0, 2, 7}, {0, 5, 7}, {0, 4, 7, 9}, {0, 3, 7, 9}, {0, 4, 7, 10, 14}, {0, 4, 7, 11, 14}, {0, 3, 7, 10, 14},

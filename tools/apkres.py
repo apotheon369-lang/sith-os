@@ -85,6 +85,12 @@ PIN = ("activity", [("name", T_STR, "com.sith.os.WidgetPin"), ("exported", T_BOO
        [("intent-filter", [], [("action", [("name", T_STR, "android.content.pm.action.CONFIRM_PIN_APPWIDGET")], [])])])
 
 
+# the terminal's own window, which can be resized and split
+TERM = ("activity", [("name", T_STR, "com.sith.os.TermWindow"), ("exported", T_BOOL, True), ("label", T_STR, "Sith Terminal"), ("launchMode", T_DEC, 2), ("resizeableActivity", T_BOOL, True),
+                     ("taskAffinity", T_STR, "com.sith.os.terminal"), ("configChanges", T_HEX, 0x1FF0), ("windowSoftInputMode", T_HEX, 0x10)],
+        [("intent-filter", [], [("action", [("name", T_STR, "android.intent.action.MAIN")], []), ("category", [("name", T_STR, "android.intent.category.LAUNCHER")], [])])])
+
+
 def config(density=0, sdk=0):
     c = bytearray(64)
     struct.pack_into("<I", c, 0, 64)
@@ -181,7 +187,7 @@ def main(out):
                 ("intent-filter", [], [A("android.intent.action.ASSIST"), A("android.intent.action.VOICE_COMMAND"), K("DEFAULT")])]),
             ("activity", [("name", T_STR, pkg + ".LockActivity"), ("exported", T_BOOL, False), ("launchMode", T_DEC, 3), ("excludeFromRecents", T_BOOL, True),
                           ("taskAffinity", T_STR, pkg + ".lock"), ("screenOrientation", T_DEC, 1), ("configChanges", T_HEX, 0xFB0)], []),
-            PIN,
+            PIN, TERM,
             ("service", [("name", T_STR, pkg + ".NoticeService"), ("exported", T_BOOL, True), ("label", T_STR, "Sith OS"),
                          ("permission", T_STR, P + "BIND_NOTIFICATION_LISTENER_SERVICE")],
                 [("intent-filter", [], [A("android.service.notification.NotificationListenerService")])]),

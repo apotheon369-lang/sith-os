@@ -14,7 +14,9 @@ final class App {
     }
     /** Stable id, as Store keeps it: "pkg/cls". */
     String key() { return pkg + "/" + cls; }
+    /** The terminal keeps its old id, so it stays where the user put it, but opens as a window of its own. */
+    private boolean window() { return cls.equals("#terminal"); }
     /** A part of Sith OS shown as an app; its class is "#" and the name MainActivity opens it by. */
-    boolean ours() { return cls.startsWith("#"); }
-    ComponentName component() { return new ComponentName(pkg, cls); }
+    boolean ours() { return cls.startsWith("#") && !window(); }
+    ComponentName component() { return new ComponentName(pkg, window() ? "com.sith.os.TermWindow" : cls); }
 }

@@ -26,7 +26,7 @@ It replaces **the parts it names** in one pattern and starts playing. Undo in Sy
 | `name` | text | Shown when it arrives |
 | `bpm` | 40 to 240 | |
 | `swing` | 0 to 0.6 | Delays every second 16th. 0.1 breathes, 0.3 is boom bap |
-| `kit` | 0 to 11 | Table below |
+| `kit` | 0 to 61 | The first twelve and the newest twelve are below; the rest are in the app |
 | `kick snare clap hat open perc 808 fx` | 16, 32 or 64 characters | `.` silence, `1` to `9` quiet to loud, `r t q` a roll of 2, 3, 4 hits |
 | `bars` | 1, 2, 4 | Only if it can't be told from the length |
 | `key` | `C C# D Eb E F F# G Ab A Bb B` and a scale | `"F# phrygian"` |
@@ -41,6 +41,10 @@ When any drum part is named, all eight are written: the ones left out fall silen
 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Classic 808 | Modern trap | Drill | Phonk | Boom bap | House | Techno | Industrial | Lo-fi | Cinematic | Glitch | Sith |
+
+| 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Kyber forge | Mustafar | Order 66 | Death march | Jersey riot | Amapiano dusk | Hyperpop razor | Garage ghost | Rain on Kamino | Sandcrawler | Dark saber | Detroit shadow |
 
 ### Midi numbers
 C1 24, C2 36, C3 48, **C4 60**, C5 72, C6 84. Within an octave: C 0, C# 1, D 2, Eb 3, E 4, F 5, F# 6, G 7, Ab 8, A 9, Bb 10, B 11. Bass lives at 28 to 45, chords at 48 to 67, leads at 64 to 84.
@@ -66,12 +70,13 @@ neapolitan minor, lydian dominant, altered, bebop, hirajoshi, whole tone, dimini
 |---|---|
 | Beat | Step grid (drag a hit sideways for its length, up or down for loudness), piano roll for bass, lead, keys and pad, up to 4 bars, AI loops |
 | Song | Timeline (drag a clip's right end to resize it): lanes for drums, synths and own WAV or MP3 clips, with mute and solo. Up to 128 bars |
-| FX | The sound bin: a button for each of the 12 sounds, Clips (own WAV and MP3) and All. Each has volume, pan, pitch, length, low cut, high cut, bite, drive, crush, chorus, reverb, echo. Master: EQ with up to 20 bands, compressor, saturation, chorus, phaser |
+| EQ + FX | On every track, and on Master for all tracks at once. Five parts. EQ: curve, low cut, high cut, bite, Dark speech (vowels). Space: nine reverbs with Wet, Dry, Low cut and High cut, echo, Holo ghost, chorus, wide. Grit: drive, crush, Mustafar, Death Star (octave below), Kyber edge, Carbonite, Lightsaber, Tatooine dust. Motion: Order 66, Bacta tank, Podracer, Hyperspace, Force Pulse, Kessel Run, Pump, Chop. Body: volume, pan, pitch, length, Detonator, Force choke, compressor, Protocol droid |
+| Curves | In Tracks for the whole song, and on every track's own page: draw how a knob moves through the song (fades, filter build-ups, drops). Rise, Fall, Dip and Pulse draw one from the chosen bar. Curves play in the song only, and a volume curve works on top of the fader |
 | Play | Pads and keys to play live and record |
 | Mix | Volume, pan, mute and solo per track |
 | Master | Tone, width, swing, level, saved songs, export |
 
-**Shablam** writes a whole beat in a chosen style. **Export WAV** lands in `Music/Synthia`. Tuning starts at **432 Hz** because the owner chose it; change it only when asked. To play along with other people's music set 440: 432 is a third of a semitone lower.
+**Beat > Loops** holds ready drum loops and world beats. **Track > Sith synths** adds one of five instruments: Kyber (melting waves), Holocron (glass and bells), Sarlacc (growling bass), Sandstorm (real strings), Nightsister (choir). **Export WAV** lands in `Music/Synthia`. Tuning starts at **432 Hz** because the owner chose it; change it only when asked. To play along with other people's music set 440: 432 is a third of a semitone lower.
 
 ## When it sounds wrong
 

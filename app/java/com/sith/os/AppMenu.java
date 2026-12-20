@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** iOS-style long-press menu for an app icon. */
 final class AppMenu extends FrameLayout {
@@ -156,6 +157,17 @@ final class AppMenu extends FrameLayout {
     private void buildActions(Context c, LinearLayout box) {
         final String key = app.key();
         final Store store = host.store();
+
+        // 0. Add to home screen; HomePager takes it from the queue, as it does widgets
+        final boolean onHome = onHome(store.array(Store.PAGES), key);
+        box.addView(actionRow(c, onHome ? "On home screen" : "Add to home screen",
+                new Glyph(onHome ? "check" : "plus", onHome ? T.DIM : T.CRIMSON), onHome ? T.DIM : T.INK, () -> {
+            host.dismiss();
+            if (onHome) { host.toast("Already on your home screen"); return; }
+            WidgetKit.queueApp(store, key);
+            host.toast("Added to home screen");
+        }));
+        box.addView(divider(c, T.alpha(T.LINE, 0.65f)));
 
         // 1. Edit home screen
         box.addView(actionRow(c, "Edit home screen", new Glyph("edit", T.INK), T.INK, () -> {
@@ -492,6 +504,18 @@ final class AppMenu extends FrameLayout {
 
     private static float clamp(float v, float min, float max) {
         return Math.max(min, Math.min(max, v));
+    }
+
+    /** Whether an app has its own icon on a home page; one inside a folder doesn't count. */
+    private static boolean onHome(JSONArray pages, String key) {
+        for (int p = 0; p < pages.length(); p++) {
+            JSONArray page = pages.optJSONArray(p);
+            for (int i = 0; page != null && i < page.length(); i++) {
+                JSONObject o = page.optJSONObject(i);
+                if (o != null && key.equals(o.optString("app"))) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean containsKey(JSONArray arr, String key) {

@@ -49,6 +49,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** iOS-style App Library: search bar on top, two columns of 2x2 category cards, and recycled A-Z list. */
 class AppLibrary extends FrameLayout implements Live {
@@ -63,6 +64,9 @@ class AppLibrary extends FrameLayout implements Live {
     private static final String[] ORDER = {
             CAT_SITH, CAT_SUGGESTIONS, CAT_TOOLS, CAT_MEDIA, CAT_SOCIAL, CAT_MONEY, CAT_SYSTEM, CAT_OTHER
     };
+
+    /** Store key: app key to the folder the user put it in. */
+    private static final String MOVES = "libraryMoves";
 
     private static final String[] LETTERS = {
             "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
@@ -174,7 +178,7 @@ class AppLibrary extends FrameLayout implements Live {
     private final Host host;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener = (sp, key) -> {
-        if (Store.HIDDEN.equals(key) || Store.RECENT.equals(key)) {
+        if (Store.HIDDEN.equals(key) || Store.RECENT.equals(key) || MOVES.equals(key)) {
             if (this.shown) refresh(false);
         }
     };
@@ -601,12 +605,11 @@ class AppLibrary extends FrameLayout implements Live {
         }
         buckets.get(CAT_SUGGESTIONS).addAll(recent);
 
+        Map<String, String> moved = moves();
         for (int i = 0; i < visibleApps.size(); i++) {
             App a = visibleApps.get(i);
-            Integer cached = a.pkg != null ? CAT_CACHE.get(a.pkg) : null;
-            int aiCat = cached != null ? cached : ApplicationInfo.CATEGORY_UNDEFINED;
-            String cat = classify(a, aiCat);
-            buckets.get(cat).add(a);
+            String cat = moved.get(a.key());
+            buckets.get(cat != null ? cat : autoFolder(a)).add(a);
         }
 
         categories.clear();
@@ -631,6 +634,42 @@ class AppLibrary extends FrameLayout implements Live {
             }
             categories.add(new Category(name, sheetApps, cardApps));
         }
+    }
+
+    private static String autoFolder(App a) {
+        Integer cached = a.pkg != null ? CAT_CACHE.get(a.pkg) : null;
+        return classify(a, cached != null ? cached : ApplicationInfo.CATEGORY_UNDEFINED);
+    }
+
+    /** The user's own choices; a folder this version doesn't know is ignored. */
+    private Map<String, String> moves() {
+        JSONObject o = host.store().object(MOVES);
+        Map<String, String> out = new HashMap<>();
+        for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) {
+            String k = it.next(), f = o.optString(k, "");
+            if (!CAT_SUGGESTIONS.equals(f) && Arrays.asList(ORDER).contains(f)) out.put(k, f);
+        }
+        return out;
+    }
+
+    private Map<String, String> autoFolders() {
+        Map<String, String> out = new HashMap<>();
+        for (App a : visibleApps) out.put(a.key(), autoFolder(a));
+        return out;
+    }
+
+    /** The plus of a folder: ticks apps to bring in. */
+    private void openPicker(String folder) {
+        Map<String, String> moved = moves();
+        Set<String> offered = AppLibraryMoves.offered(autoFolders(), moved, folder), already = new HashSet<>();
+        List<App> list = new ArrayList<>();
+        for (App a : visibleApps) {
+            if (!offered.contains(a.key())) continue;
+            list.add(a);
+            if (folder.equals(moved.get(a.key()))) already.add(a.key());
+        }
+        host.show(new AppLibraryPicker(getContext(), host, folder, list, already, ticked ->
+                host.store().put(MOVES, new JSONObject(AppLibraryMoves.apply(autoFolders(), moves(), folder, ticked)))), 'f');
     }
 
     private static String classify(App app, int aiCategory) {
@@ -1265,6 +1304,21 @@ class AppLibrary extends FrameLayout implements Live {
             LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             cLp.topMargin = T.dp(2);
             titles.addView(countView, cLp);
+
+            // Suggestions fills itself with what was used last, so there is nothing to add there
+            if (!CAT_SUGGESTIONS.equals(cat.name)) {
+                FrameLayout addBtn = new FrameLayout(c);
+                addBtn.setBackground(T.plate(24));
+                addBtn.setContentDescription("Add apps to " + cat.name);
+                ImageView addIcon = new ImageView(c);
+                addIcon.setImageDrawable(new Glyph("plus", T.CRIMSON));
+                addIcon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                addBtn.addView(addIcon, new LayoutParams(T.dp(20), T.dp(20), Gravity.CENTER));
+                T.tap(addBtn, () -> openPicker(categoryName));
+                LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(T.dp(48), T.dp(48));
+                aLp.rightMargin = T.dp(10);
+                header.addView(addBtn, aLp);
+            }
 
             FrameLayout closeBtn = new FrameLayout(c);
             closeBtn.setBackground(T.plate(24));

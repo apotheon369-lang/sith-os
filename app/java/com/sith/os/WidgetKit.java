@@ -25,7 +25,7 @@ import org.json.JSONObject;
 final class WidgetKit {
     /** Our number with Android's widget service. Never change it: the widgets people placed hang on it. */
     static final int HOST = 0x5174;
-    /** Store key: widgets waiting to be put on the grid. Anything may add to it; HomePager takes them. */
+    /** Store key: widgets and apps waiting to be put on the grid. Anything may add to it; HomePager takes them. */
     static final String QUEUE = "homeAdd";
 
     private final Context c; private final Host h; private final AppWidgetHost host; private final AppWidgetManager mgr;
@@ -37,6 +37,10 @@ final class WidgetKit {
         JSONObject o = new JSONObject();
         try { if (card != null) o.put("card", card); else o.put("widget", id); o.put("size", size); } catch (JSONException ignored) {}
         s.put(QUEUE, s.array(QUEUE).put(o));
+    }
+    /** An app's icon, from its menu. */
+    static void queueApp(Store s, String key) {
+        try { s.put(QUEUE, s.array(QUEUE).put(new JSONObject().put("app", key))); } catch (JSONException ignored) {}
     }
     static void forget(Context c, int id) { try { new AppWidgetHost(c.getApplicationContext(), HOST).deleteAppWidgetId(id); } catch (RuntimeException ignored) {} }
     static int size(AppWidgetProviderInfo i, float density) {

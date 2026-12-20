@@ -1,3 +1,5 @@
+> **agy and swarm: the current job is Synthia 0.44. Start at `work-0.44/00-BRIEF.md`; it overrides "How to work" below.**
+
 # Sith OS
 A native Android launcher (package com.sith.os): iOS calm and motion, evil dark crimson 3D look, with a real Linux terminal. Phone: Galaxy A16, Android 16, 384x832 dp, 3.4 GB RAM, 90 Hz.
 ## How to work
@@ -43,8 +45,11 @@ A native Android launcher (package com.sith.os): iOS calm and motion, evil dark 
 - PowerSheet extends FrameLayout implements Live: wireless debugging and access
 - SystemSheet extends FrameLayout implements Live: Sith Settings, the phone's settings in our look
 ## Synthia, the beat studio (48 kHz, float stereo, everything synthesized in Java, no sample files, no native code)
-- SynthSong: plain model, all fields volatile or primitives arrays so the UI may write while the engine reads. TRACKS = 12: 0-7 drum pads, 8-11 synths (8 bass, 9 lead, 10 chords, 11 pad). PATTERNS = 8, STEPS = 64. byte[][][] vel [pattern][track][step] 0 off, 1-127; byte[][][] note (midi, synth tracks); byte[][][] len (steps); byte[][][] ratchet (1-4, hi-hat rolls); int bars 1-4; float bpm, swing 0-0.6; int kit; int[] patch (4); float[] gain, pan, send (reverb), delay (all per track); boolean[] mute, solo; int[] chain (pattern order, empty = loop the current one); int current; master: float low, mid, high (dB), drive, glue, width, ceiling. JSONObject toJson(); static SynthSong from(JSONObject); static SynthSong fresh(); void shablam(String style, long seed) fills a tasteful full pattern in key, styles in static final String[] STYLES (Trap, Drill, Boom bap, House, Techno, Phonk, Synthwave, Dark ambient, Lo-fi, Cinematic)
-- SynthKits: static final String[] KITS (12 kits: classic 808, modern trap, drill, phonk, boom bap, house, techno, industrial, lo-fi, cinematic, glitch, Sith); static final String[] PADS = {"Kick","Snare","Clap","Closed hat","Open hat","Perc","808","FX"}; static float[] render(int kit, int pad): mono one-shot at 48 kHz, normalized to -1 dB peak, click-free ends, run off the audio thread
-- SynthPatch: parameters of one synth sound. static final String[] NAMES (32 sounds), static SynthPatch get(int i) (a fresh copy)
-- SynthEngine: static SynthEngine get(Context c); void start(); void stop(); boolean running(); void song(SynthSong s); SynthSong song(); void kit(int k) (renders off thread, swaps when ready); void patch(int synth, SynthPatch p) (synth 0-3); void play(); void pause(); boolean playing(); int step(); float level(int track); float master(); void pad(int pad, float velocity); void noteOn(int synth, int midi, float velocity); void noteOff(int synth, int midi); void allOff(); int buffers(); void buffers(int bursts) (1-8, the latency control, takes effect live); float latencyMs() (measured through AudioTrack.getTimestamp, -1 when unknown); int dropouts(); void export(java.io.OutputStream wav, boolean chain, Progress p) with interface Progress { void at(float part); } offline 16-bit stereo WAV, call off the main thread
-- SynthiaSheet extends FrameLayout implements Live: her screen. boolean back()
+Read the code before changing it; this is the map.
+- SynthSong: the song. Up to 32 tracks. Knobs, kits, patches, engines and reverbs are saved by number: only ever add at the end. New knobs need a place in USUAL where they do nothing.
+- SynthCore: the engine and mixer, one Strip a track. Old songs must render byte-identical.
+- SynthSpace: reverbs 1 to 8 (0 is the classic one in SynthCore). SynthForce: the twelve named effects from 0.43. SynthVst: the five instruments, chosen by SynthPatch.engine, with their own knobs m1 to m4.
+- SynthPatch: synth sounds, 128 to 167 belong to SynthVst. SynthKits: 62 kits of 8 pads. SynthLoops, SynthRoots: ready rhythms.
+- SynthEngine: playback and export. SynthFinish, SynthMaster: export only.
+- SynthiaSheet: nearly all of the screen. Effects are grouped by SECT_KNOBS: every knob lives in exactly one part.
+- SynthVault: backups; raise VERSION at each release. Tests: tools/synthtest/run.sh prints ALL OK or PROBLEMS (its exit code is always 0).

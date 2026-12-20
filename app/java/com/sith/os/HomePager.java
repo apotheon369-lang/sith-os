@@ -296,13 +296,20 @@ final class HomePager extends FrameLayout implements Live {
         int page = -1;
         for (int i = 0; i < q.length(); i++) {
             JSONObject o = q.optJSONObject(i);
-            Item it = o == null ? null : Item.widget(o);
+            String app = o == null ? "" : o.optString("app");
+            Item it = o == null ? null : app.isEmpty() ? Item.widget(o) : hasIcon(app) ? null : Item.app(app);
             if (it != null) page = placeWidget(it);
         }
         if (page < 0) return;
         savePages();
         rebuildPageViews();
         springToPage(page + 1, 0f);
+    }
+
+    /** The app has its own icon on a page, not just a place in a folder. */
+    private boolean hasIcon(String key) {
+        for (ArrayList<Item> l : pages) for (Item it : l) if (key.equals(it.key)) return true;
+        return false;
     }
 
     /** On the page being looked at if there is room, else on the next one with room. */
@@ -490,6 +497,9 @@ final class HomePager extends FrameLayout implements Live {
             refreshBadges();
         }
     }
+
+    /** Home wears the bar from here: the released MainActivity is newer than the one in this source. */
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); TopBar.wear(host.activity()); }
 
     @Override protected void onDetachedFromWindow() {
         if (shown) onHide();

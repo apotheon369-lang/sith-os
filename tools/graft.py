@@ -1,7 +1,7 @@
 """Puts this source's Synth* classes into a newer release APK whose other sources aren't here.
 graft.py strip <in.dex> <out.dex> PREFIX...   drops classes by name prefix; d8 then rewrites the file cleanly
 graft.py manifest <in> <out> <code> <name>    sets versionCode and a versionName of the same length
-graft.py pin <in> <out>                       adds the WidgetPin activity, if it isn't there"""
+graft.py pin <in> <out>                       adds the WidgetPin and TermWindow activities, if they aren't there"""
 import hashlib, struct, sys, zlib
 def strip(src, dst, *prefix):
     d = bytearray(open(src, 'rb').read()); u = lambda o: struct.unpack_from('<I', d, o)[0]
@@ -53,5 +53,6 @@ def pin(src, dst):
         o += size
     app = next(e for e in root[2] if e[0] == 'application')
     if not any(x == ('name', A.T_STR, 'com.sith.os.WidgetPin') for e in app[2] for x in e[1]): app[2].append(A.PIN); print('added WidgetPin')
+    if not any(x == ('name', A.T_STR, 'com.sith.os.TermWindow') for e in app[2] for x in e[1]): app[2].append(A.TERM); print('added TermWindow')
     open(dst, 'wb').write(A.AXML(root).build())
 {'strip': strip, 'manifest': manifest, 'pin': pin}[sys.argv[1]](*sys.argv[2:])
