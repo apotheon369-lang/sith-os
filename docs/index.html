@@ -54,6 +54,8 @@ h3{font-size:1.1875rem}
 .note{margin-top:2rem;max-width:42rem;color:var(--ash)}
 footer{padding:2.5rem 0 4rem;border-top:1px solid var(--line);color:var(--ash);font-size:.9375rem}
 footer p{max-width:44rem;margin-top:.6rem}
+.shots{display:grid;gap:1rem;margin-top:2rem}.shots img{width:100%;height:auto;border-radius:20px;box-shadow:0 0 0 1px var(--line),0 0 40px #4a061355}
+@media (min-width:760px){.shots{grid-template-columns:repeat(3,1fr)}}
 @media (min-width:760px){.inside{grid-template-columns:1fr 1fr}.lab{grid-column:1/-1}.app{grid-template-columns:84px 1fr 15rem;align-items:center}.get{grid-column:3;flex-direction:column;align-items:flex-start;gap:.35rem}.ring{height:260px}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
@@ -69,14 +71,30 @@ footer p{max-width:44rem;margin-top:.6rem}
 </div>
 </header>
 <main>
+<section class="wrap" aria-labelledby="fast">
+<h2 id="fast">Why it is fast</h2>
+<p style="max-width:42rem;color:var(--ash)">Most launchers sit on big frameworks: AndroidX, Kotlin, Play libraries, analytics and ad kits, layouts read from XML. Every one costs memory, start time and battery. Sith OS has none of them.</p>
+<div class="inside" style="margin-top:2rem">
+<div><h3>Zero dependencies</h3><p>About 46,000 lines of plain Java on the bare Android platform. The whole app, Linux helper, 100 fonts and 20 themes included, is around 6 MB.</p></div>
+<div><h3>Drawn in code</h3><p>No XML to inflate, no resource lookups at start. The home screen paints straight onto the canvas.</p></div>
+<div><h3>Never blocks your swipe</h3><p>Apps, icons, widgets and files load in the background. Drawing and audio make no garbage, so nothing stutters or crackles.</p></div>
+<div><h3>Nothing behind your back</h3><p>No telemetry, no sync service, no ads. It only goes online when you ask, and it's tested every day on a 3.4 GB budget phone.</p></div>
+</div>
+</section>
 <section class="wrap inside" aria-labelledby="in">
 <h2 id="in" style="grid-column:1/-1;margin:0">What's inside</h2>
-<div><h3>Its own Linux</h3><p>Open the terminal and Sith OS sets up a small Ubuntu. No root and no other app. Claude Code, Codex and Antigravity install themselves the first time you type their names. They need your own account.</p></div>
-<div><h3>Kylo, the debloater</h3><p>Removes built-in apps you never wanted, Google's included, and says how risky each one is. You can bring them back, but not what they had saved. Needs the free app Shizuku.</p></div>
+<div class="lab"><img src="icons/empire.png" alt=""><div><h3>Sith Linux: a real Ubuntu in your pocket</h3><p>Open the terminal and Sith OS downloads Ubuntu 24.04, checks it, and runs it with PRoot, which lets an ordinary app run a full Linux without root. Every tab is a real terminal with colors and full-screen programs. Install Python, Node, git, compilers or servers with apt. Claude Code, Codex and Antigravity install themselves the first time you type their names (they need your own account), so you can write and build software on your phone. The Sith apps are built this way. Your phone's files are right there under /sdcard.</p></div></div>
+<div><h3>Kylo, the debloater</h3><p>Phones arrive full of apps you never asked for. Kylo removes them without root, Google's included, with advice on over 5,000 packages from the Universal Android Debloater list: safe, careful, or keep. Fewer apps in the background means more free memory and longer battery. One tap brings an app back, but not what it had saved. Works through Revan, Sith OS's own bridge to the Android shell. No other app needed.</p></div>
+<div><h3>Synthia, built in</h3><p>A beat studio where every sound is synthesized live: 32 tracks, 47 scales, 62 kits, five synths of its own, nine reverbs, curves on any knob, and WAV exports mastered for Spotify, Loud or Radio. Tuned to 432 Hz.</p></div>
 <div><h3>Twenty themes, a hundred fonts</h3><p>Sith Forge changes the colors, icons and lettering of everything at once.</p></div>
 <div><h3>Album vault</h3><p>Find free, legal albums from the Internet Archive, play them, or keep them on your phone.</p></div>
 <div><h3>Holocron and Tesseract</h3><p>Spin your apps on a ring, like the one above, or reach them on the corners of a turning hypercube.</p></div>
-<div><h3>Widgets and custom top bar</h3><p>Small, medium and large home widgets (from any app or ~/widgets scripts) plus a bold crimson top bar.</p></div>
+<div><h3>Widgets and top bar</h3><p>Small, medium and large home widgets, from any app or your own ~/widgets scripts, under a bold crimson top bar.</p></div>
+</section>
+<section class="wrap" aria-labelledby="sw">
+<h2 id="sw">Starwake</h2>
+<p style="max-width:42rem;color:var(--ash)">A side-view pixel action game. No internet, no permissions, and it is meant to be hard. Five classes, twelve peoples, twelve fighting styles, light, heavy and force attacks that chain into whirlwinds and black holes. Lift enemies with your finger and throw them. Over 80 kinds of enemy, twelve planets, a dungeon under each one, crafting, alchemy and finishing moves.</p>
+<div class="shots"><img src="pictures/storm.png" alt="A firestorm on Mustafar" loading="lazy"><img src="pictures/dungeon.png" alt="The lord of a tomb" loading="lazy"><img src="pictures/pillars.png" alt="Force pillars rising" loading="lazy"></div>
 </section>
 <section class="wrap" id="apps">
 <h2>More Sith apps</h2>
