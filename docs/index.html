@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sith OS for Android</title>
-<meta name="description" content="A crimson Android launcher with its own Linux terminal, plus optional standalone apps like Synthia and Starwake. Free download, no account needed.">
+<title>Sith OS: launcher, Linux, keyboard, beat studio and game for Android</title>
+<meta name="description" content="One page for all of it: Sith OS, Sith Linux, Redline Keyboard, Synthia and Starwake. Free Android apps, no ads, no account.">
 <meta name="theme-color" content="#000000">
-<meta property="og:title" content="Sith OS for Android"><meta property="og:description" content="A crimson home screen with its own Linux terminal, plus optional standalone apps Synthia and Starwake."><meta property="og:image" content="https://apotheon369-lang.github.io/sith-os/icons/empire.png">
+<meta property="og:title" content="Sith OS for Android"><meta property="og:description" content="Sith OS, Sith Linux, Redline Keyboard, Synthia and Starwake. Free Android apps from one page."><meta property="og:image" content="https://apotheon369-lang.github.io/sith-os/icons/empire.png">
 <link rel="icon" href="icons/favicon.png">
 <style>
 @font-face{font-family:Orb;src:url(fonts/orbitron-700.woff2) format("woff2");font-weight:700;font-display:swap}
@@ -42,9 +42,29 @@ h3{font-size:1.1875rem}
 .lab{display:flex;gap:1.25rem;align-items:flex-start;padding:1.75rem;border-radius:34px;background:linear-gradient(#3b0a15,#140308);box-shadow:inset 0 1px 0 #7d2133}
 .lab img{flex:none;width:84px;height:84px}
 .lab p{color:var(--ink)}
+.feat-card{display:flex;flex-wrap:wrap;gap:1.25rem;align-items:center;justify-content:space-between;padding:1.75rem;border-radius:30px;background:linear-gradient(160deg,#3d0b17,#120307 72%,#26070d);box-shadow:inset 0 1px 0 #8a2538,0 0 0 1px var(--line);margin-bottom:2rem}
+.feat-id{display:flex;gap:1.25rem;align-items:center;flex:1 1 280px}
+.feat-id img{flex:none;width:84px;height:84px;border-radius:20px}
+.feat-id h2{margin-bottom:.35rem}
+.feat-id p{color:var(--ash);max-width:34rem}
+.feat-cta{display:flex;flex-direction:column;align-items:flex-start;gap:.4rem}
+.feat-tag{display:inline-block;padding:.18rem .65rem;border-radius:999px;background:#4a0613;box-shadow:inset 0 0 0 1px #8f2236;color:#ffd0d8;font-size:.8125rem;margin-bottom:.5rem}
+.shop{list-style:none;padding:0;border-top:1px solid var(--line)}
+.shop li{display:grid;grid-template-columns:64px 1fr;gap:.35rem 1.1rem;align-items:center;padding:1.25rem 0;border-bottom:1px solid var(--line)}
+.shop img{width:64px;height:64px;grid-row:span 2}
+.shop h3 a{color:var(--ink);text-decoration:none;display:inline-block;padding:.35rem 0}.shop h3 a:hover{color:var(--ember)}
+.shop p{color:var(--ash);max-width:34rem}
+.shop .btn{grid-column:2;justify-self:start;margin-top:.5rem}
+section[id]{scroll-margin-top:1rem}
+.say{max-width:42rem;color:var(--ash);margin-bottom:2rem}
+.term{overflow-x:auto;padding:1.4rem;border-radius:24px;background:#0b0205;box-shadow:inset 0 0 0 1px var(--line);font:400 .9375rem/1.75 ui-monospace,"Roboto Mono",monospace;color:var(--ink);margin:2rem 0;white-space:pre}
+.term b{color:var(--ember);font-weight:400}.term i{color:var(--ash);font-style:normal}
+.limits{margin-top:2.25rem;max-width:42rem;color:var(--ash)}
+.film{display:block;width:100%;height:auto;aspect-ratio:16/7;object-fit:cover;border-radius:24px;image-rendering:pixelated;box-shadow:0 0 0 1px var(--line)}
+.row{display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;margin-top:1.75rem}
 .apps{list-style:none;padding:0;border-top:1px solid var(--line)}
 .app{display:grid;grid-template-columns:84px 1fr;gap:.75rem 1.25rem;padding:1.75rem 0;border-bottom:1px solid var(--line);scroll-margin-top:1rem}
-.app:target h3,#synthia:target h3{color:var(--ember)}
+.app:target h3{color:var(--ember)}
 .app p{margin-top:.35rem;max-width:34rem}
 .get{grid-column:2;display:flex;flex-wrap:wrap;gap:.6rem 1.25rem;align-items:center}
 .src{font-size:.9375rem;padding:.6rem 0}
@@ -55,24 +75,34 @@ h3{font-size:1.1875rem}
 footer{padding:2.5rem 0 4rem;border-top:1px solid var(--line);color:var(--ash);font-size:.9375rem}
 footer p{max-width:44rem;margin-top:.6rem}
 .shots{display:grid;gap:1rem;margin-top:2rem}.shots img{width:100%;height:auto;border-radius:20px;box-shadow:0 0 0 1px var(--line),0 0 40px #4a061355}
-@media (min-width:760px){.shots{grid-template-columns:repeat(3,1fr)}}
+@media (min-width:760px){.shop li{grid-template-columns:64px 1fr auto}.shop .btn{grid-column:3;grid-row:1/3;margin:0;min-width:9.5rem}.shots{grid-template-columns:repeat(3,1fr)}}
 @media (min-width:760px){.inside{grid-template-columns:1fr 1fr}.lab{grid-column:1/-1}.app{grid-template-columns:84px 1fr 15rem;align-items:center}.get{grid-column:3;flex-direction:column;align-items:flex-start;gap:.35rem}.ring{height:260px}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
 <header class="hero" id="top">
-<div class="ring" id="ring"><div class="spin" id="spin"><a href="#top" draggable="false" aria-label="Sith OS"><img src="icons/empire.png" alt="" width="104" height="104" draggable="false"></a><a href="#synthia" draggable="false" aria-label="Synthia"><img src="icons/synthia.png" alt="" width="104" height="104" draggable="false"></a><a href="#starwake" draggable="false" aria-label="Starwake"><img src="icons/starwake.png" alt="" width="104" height="104" draggable="false"></a><a href="#sanctum" draggable="false" aria-label="Sith Sanctum"><img src="icons/sanctum.png" alt="" width="104" height="104" draggable="false"></a><a href="#music" draggable="false" aria-label="Sith Music"><img src="icons/music.png" alt="" width="104" height="104" draggable="false"></a><a href="#panels" draggable="false" aria-label="Sith Panels"><img src="icons/panels.png" alt="" width="104" height="104" draggable="false"></a><a href="#hub" draggable="false" aria-label="Sith Hub"><img src="icons/hub.png" alt="" width="104" height="104" draggable="false"></a><a href="#net" draggable="false" aria-label="SithNet"><img src="icons/net.png" alt="" width="104" height="104" draggable="false"></a><a href="#legends" draggable="false" aria-label="Sith Legends"><img src="icons/legends.png" alt="" width="104" height="104" draggable="false"></a><a href="#phantom" draggable="false" aria-label="Sith Phantom"><img src="icons/phantom.png" alt="" width="104" height="104" draggable="false"></a><a href="#xray" draggable="false" aria-label="Sith X-Ray"><img src="icons/xray.png" alt="" width="104" height="104" draggable="false"></a></div></div>
+<div class="ring" id="ring"><div class="spin" id="spin"><a href="#top" draggable="false" aria-label="Sith OS"><img src="icons/empire.png" alt="" width="104" height="104" draggable="false"></a><a href="#redline" draggable="false" aria-label="Redline Keyboard"><img src="icons/redline.png" alt="" width="104" height="104" draggable="false"></a><a href="#synthia" draggable="false" aria-label="Synthia"><img src="icons/synthia.png" alt="" width="104" height="104" draggable="false"></a><a href="#starwake" draggable="false" aria-label="Starwake"><img src="icons/starwake.png" alt="" width="104" height="104" draggable="false"></a><a href="#sanctum" draggable="false" aria-label="Sith Sanctum"><img src="icons/sanctum.png" alt="" width="104" height="104" draggable="false"></a><a href="#music" draggable="false" aria-label="Sith Music"><img src="icons/music.png" alt="" width="104" height="104" draggable="false"></a><a href="#panels" draggable="false" aria-label="Sith Panels"><img src="icons/panels.png" alt="" width="104" height="104" draggable="false"></a><a href="#hub" draggable="false" aria-label="Sith Hub"><img src="icons/hub.png" alt="" width="104" height="104" draggable="false"></a><a href="#net" draggable="false" aria-label="SithNet"><img src="icons/net.png" alt="" width="104" height="104" draggable="false"></a><a href="#legends" draggable="false" aria-label="Sith Legends"><img src="icons/legends.png" alt="" width="104" height="104" draggable="false"></a><a href="#phantom" draggable="false" aria-label="Sith Phantom"><img src="icons/phantom.png" alt="" width="104" height="104" draggable="false"></a><a href="#xray" draggable="false" aria-label="Sith X-Ray"><img src="icons/xray.png" alt="" width="104" height="104" draggable="false"></a></div></div>
 <div class="wrap">
 <h1>Sith OS</h1>
-<p class="lead">A home screen for Android that looks like the dark side runs it, with a real Linux terminal inside. Want a beat studio or an open-world pixel RPG? Grab Synthia and Starwake as optional downloads below.</p>
+<p class="lead">A launcher, a real Linux, a keyboard, a beat studio and a game that wants you dead. All free, all from this page.</p>
 <a class="btn" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/SITH-OS.apk">Download Sith OS</a>
-<p class="meta">Version 0.43, 5.9 MB, Android 8 or newer. Free, no account needed.</p>
+<p class="meta">Version 0.46, 6.1 MB, Android 8 or newer. No ads, no account.</p>
 </div>
 </header>
 <main>
-<section class="wrap" aria-labelledby="fast">
-<h2 id="fast">Why it is fast</h2>
+<section class="wrap" id="shop" aria-labelledby="shop-h">
+<h2 id="shop-h">Everything here</h2>
+<ul class="shop">
+<li><img src="icons/empire.png" alt="" width="64" height="64"><h3><a href="#os">Sith OS</a></h3><p>The home screen. Themes, widgets, a debloater and a terminal in one 6 MB app.</p><a class="btn small" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/SITH-OS.apk">Download<span class="vh"> Sith OS</span></a></li>
+<li><img src="icons/empire.png" alt="" width="64" height="64"><h3><a href="#linux">Sith Linux</a></h3><p>A full Ubuntu in the Sith OS terminal. No root needed.</p><a class="btn small" href="#linux">How it works<span class="vh"> Sith Linux</span></a></li>
+<li><img src="icons/redline.png" alt="" width="64" height="64"><h3><a href="#redline">Redline Keyboard</a></h3><p>Offline autocorrect, glide typing and 23 themes. It has no internet permission.</p><a class="btn small" href="https://github.com/apotheon369-lang/redline-keyboard/releases/download/v6.1.2/RedlineKeyboard-v6.1.2.apk">Download<span class="vh"> Redline Keyboard</span></a></li>
+<li><img src="icons/synthia.png" alt="" width="64" height="64"><h3><a href="#synthia">Synthia</a></h3><p>A beat studio that makes every sound live on your phone.</p><a class="btn small" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/Synthia-0.44.apk">Download<span class="vh"> Synthia</span></a></li>
+<li><img src="icons/starwake.png" alt="" width="64" height="64"><h3><a href="#starwake">Starwake</a></h3><p>A hard pixel action game across twelve planets. Plays offline.</p><a class="btn small" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/Starwake-0.19.3.apk">Download<span class="vh"> Starwake</span></a></li>
+</ul>
+</section>
+<section class="wrap" id="os" aria-labelledby="fast">
+<h2 id="fast">Sith OS: why it is fast</h2>
 <p style="max-width:42rem;color:var(--ash)">Most launchers sit on big frameworks: AndroidX, Kotlin, Play libraries, analytics and ad kits, layouts read from XML. Every one costs memory, start time and battery. Sith OS has none of them.</p>
 <div class="inside" style="margin-top:2rem">
 <div><h3>Zero dependencies</h3><p>About 46,000 lines of plain Java on the bare Android platform. The whole app, Linux helper, 100 fonts and 20 themes included, is around 6 MB.</p></div>
@@ -82,28 +112,63 @@ footer p{max-width:44rem;margin-top:.6rem}
 </div>
 </section>
 <section class="wrap inside" aria-labelledby="in">
-<h2 id="in" style="grid-column:1/-1;margin:0">What's inside</h2>
-<div class="lab"><img src="icons/empire.png" alt=""><div><h3>Sith Linux: a real Ubuntu in your pocket</h3><p>Open the terminal and Sith OS downloads Ubuntu 24.04, checks it, and runs it with PRoot, which lets an ordinary app run a full Linux without root. Every tab is a real terminal with colors and full-screen programs. Install Python, Node, git, compilers or servers with apt. Claude Code, Codex and Antigravity install themselves the first time you type their names (they need your own account), so you can write and build software on your phone. The Sith apps are built this way. Your phone's files are right there under /sdcard.</p></div></div>
+<h2 id="in" style="grid-column:1/-1;margin:0">What's inside Sith OS</h2>
 <div><h3>Kylo, the debloater</h3><p>Phones arrive full of apps you never asked for. Kylo removes them without root, Google's included, with advice on over 5,000 packages from the Universal Android Debloater list: safe, careful, or keep. Fewer apps in the background means more free memory and longer battery. One tap brings an app back, but not what it had saved. Works through Revan, Sith OS's own bridge to the Android shell. No other app needed.</p></div>
-<div><h3>Synthia, built in</h3><p>A beat studio where every sound is synthesized live: 32 tracks, 47 scales, 62 kits, five synths of its own, nine reverbs, curves on any knob, and WAV exports mastered for Spotify, Loud or Radio. Tuned to 432 Hz.</p></div>
 <div><h3>Twenty themes, a hundred fonts</h3><p>Sith Forge changes the colors, icons and lettering of everything at once.</p></div>
 <div><h3>Album vault</h3><p>Find free, legal albums from the Internet Archive, play them, or keep them on your phone.</p></div>
 <div><h3>Holocron and Tesseract</h3><p>Spin your apps on a ring, like the one above, or reach them on the corners of a turning hypercube.</p></div>
 <div><h3>Widgets and top bar</h3><p>Small, medium and large home widgets, from any app or your own ~/widgets scripts, under a bold crimson top bar.</p></div>
 </section>
-<section class="wrap" aria-labelledby="sw">
-<h2 id="sw">Starwake</h2>
-<p style="max-width:42rem;color:var(--ash)">A side-view pixel action game. No internet, no permissions, and it is meant to be hard. Five classes, twelve peoples, twelve fighting styles, light, heavy and force attacks that chain into whirlwinds and black holes. Lift enemies with your finger and throw them. Over 80 kinds of enemy, twelve planets, a dungeon under each one, crafting, alchemy and finishing moves.</p>
-<div class="shots"><img src="pictures/storm.png" alt="A firestorm on Mustafar" loading="lazy"><img src="pictures/dungeon.png" alt="The lord of a tomb" loading="lazy"><img src="pictures/pillars.png" alt="Force pillars rising" loading="lazy"></div>
+<section class="wrap" id="linux" aria-labelledby="lin-h">
+<h2 id="lin-h">Sith Linux</h2>
+<p class="say">Sith Linux is Ubuntu 24.04, the same system that runs on servers and laptops, living inside the Sith OS app. PRoot translates between Ubuntu and Android, so your phone is never rooted, flashed or unlocked. It comes with Sith OS: there is nothing else to install.</p>
+<div class="inside">
+<div><h3>1. Open the terminal</h3><p>The first time, Sith OS downloads Ubuntu, checks that the file is genuine, and unpacks it. You need internet for that part.</p></div>
+<div><h3>2. Install what you like</h3><p>Python, Node, git, compilers, a web server: apt has them, the same as on a computer. Every tab is a real terminal with colors and full-screen programs.</p></div>
+<div><h3>3. Work on your own files</h3><p>Downloads, music and pictures are under /sdcard. What you make in Linux can go straight back to the phone.</p></div>
+<div><h3>4. Bring in an AI</h3><p>Type claude, codex or agy and it installs itself. They need your own account. There is also sith-ai, a small free model that runs on the phone.</p></div>
+</div>
+<pre class="term" tabindex="0" aria-label="Example commands"><b>$</b> apt install python3 git      <i># any Ubuntu package</i>
+<b>$</b> ls /sdcard/Download           <i># your phone's files</i>
+<b>$</b> python3 -m http.server 8000   <i># open localhost:8000 in your browser</i>
+<b>$</b> claude                        <i># installs itself the first time</i></pre>
+<p class="limits">What it can't do: "root" in here is only root inside Ubuntu, not on your phone. Docker, systemd services and kernel modules don't work, and Android may close long jobs when memory runs low.</p>
+</section>
+<section class="wrap" id="redline" aria-labelledby="red-h">
+<div class="feat-card">
+<div class="feat-id"><img src="icons/redline.png" alt="" width="84" height="84" loading="lazy"><div><h2 id="red-h">Redline Keyboard</h2><p>A keyboard sees every password and message you type. This one can't send them anywhere: it has no internet permission.</p></div></div>
+<div class="feat-cta"><a class="btn small" href="https://github.com/apotheon369-lang/redline-keyboard/releases/download/v6.1.2/RedlineKeyboard-v6.1.2.apk">Download Redline</a><span class="meta">v6.1.2, 2.3 MB, Android 8 or newer</span></div>
+</div>
+<div class="inside">
+<div><h3>Autocorrect that stays home</h3><p>A 75,000-word dictionary on the phone. Super Memory learns your names and phrases, and you can browse it, export it or wipe it.</p></div>
+<div><h3>Glide, talk or type</h3><p>Swipe through words with a neon trail, or dictate. Voice uses your phone's own speech service, which may go online unless you install its offline pack.</p></div>
+<div><h3>Made for the terminal, too</h3><p>Esc, Tab, Ctrl and arrow keys for Sith Linux, with a calculator, unit converter and text tools built into the keys.</p></div>
+<div><h3>Shape every key</h3><p>23 themes, 14 typefaces, moving backdrops, and a studio where you move and resize single keys. Copied codes and card numbers leave the clipboard after 90 seconds.</p></div>
+</div>
+<div class="row"><a class="src" href="https://apotheon369-lang.github.io/redline-keyboard/">Try the live demo</a><a class="src" href="https://github.com/apotheon369-lang/redline-keyboard">Source code<span class="vh"> of Redline Keyboard</span></a></div>
+</section>
+<section class="wrap" id="synthia" aria-labelledby="syn-h">
+<div class="feat-card">
+<div class="feat-id"><img src="icons/synthia.png" alt="" width="84" height="84" loading="lazy"><div><h2 id="syn-h">Synthia</h2><p>A beat studio for your phone. It calculates every drum and synth as you play, so there are no sound packs to download and nothing goes to a cloud.</p></div></div>
+<div class="feat-cta"><a class="btn small" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/Synthia-0.44.apk">Download Synthia</a><span class="meta">v0.44, 488 KB, Android 8 or newer</span></div>
+</div>
+<div class="inside">
+<div><h3>Start with a beat</h3><p>Choose from 72 drum kits and tap steps into the grid. A song holds up to 32 tracks.</p></div>
+<div><h3>Add a melody</h3><p>Ten Sith synths beside the classic one, 208 sounds, and a piano roll that knows 47 scales. Or play by touch: a saber, a harp, a storm pad and a wheel.</p></div>
+<div><h3>Make it move</h3><p>Nine reverbs, an EQ and one-knob effects such as Tie Scream and Krayt Roar. Draw a curve on any knob to change it over time.</p></div>
+<div><h3>Finish the song</h3><p>Arrange it on the timeline and export a WAV mastered for Spotify (-14 LUFS), Loud (-11) or Radio (-9). Tuned to 432 Hz. Songs are backed up before updates.</p></div>
+</div>
+<p class="limits">Nothing in it writes the music for you. Sith OS 0.46 also has Synthia 0.43 inside; this separate app is newer and has its own icon. It asks for access to files, to load samples and save songs.</p>
+</section>
+<section class="wrap" id="starwake" aria-labelledby="sw">
+<a href="starwake.html" aria-label="See Starwake in action"><picture><source srcset="pictures/sw-dragon-still.webp" media="(prefers-reduced-motion:reduce)"><img class="film" src="pictures/sw-dragon.webp" alt="Gameplay: a green spirit serpent circles a fight on Dagobah" width="480" height="210" loading="lazy"></picture></a>
+<div class="feat-id" style="margin-top:1.75rem"><img src="icons/starwake.png" alt="" width="84" height="84" loading="lazy"><div><h2 id="sw">Starwake</h2><p>A side-view pixel action game, and it is meant to be hard. Twelve open worlds, twelve fighting styles, ten force combos, and Darth Vader waiting in the arena. It asks for no permissions at all.</p></div></div>
+<div class="row"><a class="btn small" href="starwake.html">See it in action</a><a class="btn small" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/Starwake-0.19.3.apk">Download Starwake</a><span class="meta">v0.19.3, 726 KB, Android 9 or newer</span></div>
 </section>
 <section class="wrap" id="apps">
 <h2>More Sith apps</h2>
-<p style="max-width:36rem;margin-bottom:2rem">Optional standalone downloads. Each one works by itself, with or without Sith OS, and stays in your Android Recents. <a href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/SITH-APPS.zip">Download all of them in one zip</a></p>
+<p style="max-width:36rem;margin-bottom:2rem">Small tools that work by themselves, with or without Sith OS. <a href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/SITH-APPS.zip">Download them in one zip</a></p>
 <ul class="apps">
-<li class="app" id="synthia"><img src="icons/synthia.png" alt="" width="84" height="84" loading="lazy"><div class="what"><h3>Synthia</h3><p>Standalone beat &amp; synth studio (v0.44). Drum grid, piano roll, 72 kits, Sith synth engines, dark FX knobs, four touch instruments (Saber, Harp, Storm, Wheel), sampler, mastering and 432 Hz tuning. Zero AI auto-music.</p><p class="asks">Asks for: Audio/storage access to import samples and export WAVs to Music/Synthia.</p></div>
-<div class="get"><a class="btn small" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/Synthia-0.44.apk">Download<span class="vh"> Synthia</span></a><span class="meta">v0.44, 488 KB, Android 8 or newer</span></div></li>
-<li class="app" id="starwake"><img src="icons/starwake.png" alt="" width="84" height="84" loading="lazy"><div class="what"><h3>Starwake</h3><p>Offline side-view pixel action game (v0.16), meant to be hard. Twelve planets with Felucia, 96 quests, a dungeon under each, five classes, twelve peoples, twelve fighting styles with their own idle grips, a saber you draw to ignite, a saber forge with hilts and kyber crystals, 15 armour sets, Combine for accessories, crafting, alchemy, bounties, arena and finishing moves.</p><p class="asks">Asks for: Nothing. Runs completely offline.</p></div>
-<div class="get"><a class="btn small" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/Starwake-0.16.apk">Download<span class="vh"> Starwake</span></a><span class="meta">v0.16, 689 KB, Android 9 or newer</span></div></li>
 <li class="app" id="sanctum"><img src="icons/sanctum.png" alt="" width="84" height="84" loading="lazy"><div class="what"><h3>Sith Sanctum</h3><p>Notes with boards and canvases. They are plain text files in your Documents folder, so they stay yours.</p><p class="asks">Asks for: Access to files, to keep your notes in Documents.</p></div>
 <div class="get"><a class="btn small" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/SITH-SANCTUM.apk">Download<span class="vh"> Sith Sanctum</span></a><span class="meta">4.8 MB, Android 7 or newer</span><a class="src" href="https://github.com/apotheon369-lang/sith-sanctum">Source code<span class="vh"> of Sith Sanctum</span></a></div></li>
 <li class="app" id="music"><img src="icons/music.png" alt="" width="84" height="84" loading="lazy"><div class="what"><h3>Sith Music</h3><p>Plays the MP3s on your phone, with a five band equalizer, bass boost and lock screen controls.</p><p class="asks">Asks for: Access to files, to find your music.</p></div>
@@ -129,6 +194,7 @@ footer p{max-width:44rem;margin-top:.6rem}
 <li>Open the file from the notification, or from Downloads in your files app.</li>
 <li>Android asks whether your browser may install apps. Allow it, then tap Install.</li>
 <li>To use Sith OS as your home screen, open it and follow its setup. You can switch back at any time in Settings, under Default apps, Home app.</li>
+<li>To type with Redline, open it and follow its setup: turn the keyboard on, then choose it.</li>
 </ol>
 <p class="note">These apps don't come from the Play Store, so Android or Play Protect may warn you. If a switch is greyed out with "Restricted setting", open the app's App info page, tap the three dots and choose "Allow restricted settings". Only do that for apps you trust. You can compare a download with the <a href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/SHA256SUMS.txt">list of checksums</a>.</p>
 </section>

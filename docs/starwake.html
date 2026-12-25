@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starwake: a hard pixel action game for Android</title>
+<meta name="description" content="Twelve open worlds, twelve fighting styles and ten force combos you can try right here. Free for Android, offline, no permissions.">
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="Starwake"><meta property="og:description" content="Twelve worlds. One blade. Every one of them wants you dead."><meta property="og:image" content="https://apotheon369-lang.github.io/sith-os/pictures/storm.png">
+<link rel="icon" href="icons/favicon.png">
+<style>
+@font-face{font-family:Orb;src:url(fonts/orbitron-700.woff2) format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:Petch;src:url(fonts/chakrapetch-400.woff2) format("woff2");font-weight:400;font-display:swap}
+:root{--crimson:#d90f2e;--ember:#ff5c70;--ink:#fbeef0;--ash:#c0a1a7;--line:#35101a;--brass:#e0a95a;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{background:#000;color:var(--ink);font:400 1.0625rem/1.6 Petch,system-ui,sans-serif;overflow-x:hidden}
+h1,h2,h3,dt{font-family:Orb,system-ui,sans-serif;font-weight:700;line-height:1.15;text-wrap:balance}
+a{color:var(--ember);text-underline-offset:.2em}
+:focus-visible{outline:3px solid var(--ember);outline-offset:4px;border-radius:12px}
+.wrap{width:min(1080px,100% - 2.5rem);margin-inline:auto}
+section{padding-block:4rem}
+h2{font-size:clamp(1.75rem,6vw,3rem);margin-bottom:1rem}
+.say{max-width:40rem;color:var(--ash);margin-bottom:2rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:60px;padding:0 2rem;border-radius:30px;background:linear-gradient(#f2304b,#a30a22);box-shadow:inset 0 1px 0 #ff8b9a,inset 0 -2px 0 #5c0512;color:#fff;font-size:1.1875rem;text-decoration:none}
+.btn:active{transform:scale(.97)}
+.meta{color:var(--ash);font-size:.9375rem}
+.back{position:absolute;z-index:2;top:.75rem;left:1.25rem;min-height:48px;display:inline-flex;align-items:center;color:#fff;text-shadow:0 0 8px #000,0 0 3px #000}
+.hero{position:relative}
+.hero picture img,.screen img{display:block;width:100%;image-rendering:pixelated;object-fit:cover}
+.hero picture img{height:min(66vh,46vw + 150px);object-position:62% 50%}
+.hero picture{display:block;position:relative}
+.hero picture::after{content:"";position:absolute;inset:45% 0 0;background:linear-gradient(transparent,#000)}
+.title{position:relative;margin-top:-4.5rem;text-align:center;padding-bottom:3rem}
+h1{font-size:clamp(2.6rem,13.5vw,8rem);letter-spacing:-.02em;text-shadow:0 0 28px #d90f2e,0 2px 0 #4a0613}
+.title p.big{font-size:1.3125rem;line-height:1.45;margin:1rem auto 2rem;max-width:32rem}
+.title .meta{margin-top:1rem}
+.screen{position:relative;border-radius:22px;overflow:hidden;box-shadow:0 0 0 1px var(--line),0 0 60px #4a061388}
+.screen img{aspect-ratio:16/7}
+.told{min-height:6.2rem;padding:1.1rem 0}
+.told h3{font-size:1.375rem;margin-bottom:.3rem}
+.told p{color:var(--ash)}
+.pad{display:flex;gap:1rem;justify-content:center;align-items:flex-end;margin-bottom:2rem}
+.pad button{width:88px;height:88px;border-radius:50%;border:3px solid var(--brass);background:radial-gradient(circle at 35% 28%,#5a4032,#1d100c 70%);color:#ffe6bd;font:700 1.75rem Orb,sans-serif;box-shadow:inset 0 0 0 5px #0c0504,0 5px 0 #4d3216;touch-action:manipulation;cursor:pointer}
+.pad button[data-p=F]{border-color:var(--ember);color:#ffd0d8;box-shadow:inset 0 0 0 5px #0c0504,0 5px 0 #5c0512}
+.pad button:active{transform:translateY(4px)}
+.pad span{display:block;text-align:center;color:var(--ash);font-size:.9375rem;margin-top:.75rem}
+.chains{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(15.5rem,1fr));gap:0 2rem}
+.chains button{width:100%;min-height:52px;display:flex;gap:1rem;align-items:center;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.chains .keys{flex:none;width:4.6rem;color:var(--brass);font:700 .9375rem Orb,sans-serif}
+.chains button[aria-pressed=true]{color:var(--ember)}
+.worlds{list-style:none;padding:0 max(1.25rem,50vw - 540px) 1rem;display:flex;gap:1.25rem;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:max(1.25rem,50vw - 540px)}
+.worlds li{flex:0 0 min(84vw,520px);scroll-snap-align:start}
+.worlds img{display:block;width:100%;height:auto;image-rendering:pixelated;border-radius:18px;margin-bottom:1rem}
+.worlds h3{font-size:1.375rem}
+.worlds p{margin-top:.3rem}
+.under{color:var(--ash);font-size:.9375rem}
+.two{display:grid;gap:2.25rem 3.5rem}
+.two h3{font-size:1.1875rem;margin-bottom:.4rem}
+.two p{color:var(--ash);max-width:34rem}
+dl{display:grid;gap:0 3.5rem}
+dl div{padding:1rem 0;border-bottom:1px solid var(--line)}
+dt{font-size:1.0625rem}
+dd{margin:.25rem 0 0;color:var(--ash)}
+.names{font:700 clamp(1.25rem,4.6vw,2.125rem)/1.45 Orb,sans-serif;max-width:62rem}
+.names+h3{margin:2.5rem 0 .75rem}
+.beasts{color:var(--brass)}
+.end{text-align:center;background:radial-gradient(60% 70% at 50% 100%,#6b0a1d,#2b040c 50%,transparent)}
+.end .say{margin-inline:auto}
+.end .meta{margin-top:1rem}
+footer{padding:2.5rem 0 4rem;border-top:1px solid var(--line);color:var(--ash);font-size:.9375rem}
+footer p{max-width:44rem;margin-top:.6rem}
+@media (min-width:760px){.two,dl{grid-template-columns:1fr 1fr}.title{margin-top:-7rem}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="hero">
+<a class="back" href="index.html">All Sith apps</a>
+<picture><source srcset="pictures/sw-storm-still.webp" media="(prefers-reduced-motion:reduce)"><img src="pictures/sw-storm.webp" alt="Gameplay: a crimson whirlwind tears through guards on Korriban" width="480" height="210"></picture>
+<div class="title wrap">
+<h1>Starwake</h1>
+<p class="big">Twelve worlds. One blade. Every one of them wants you dead.</p>
+<a class="btn" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/Starwake-0.19.3.apk">Download Starwake</a>
+<p class="meta">Free. Version 0.19.3, 726 KB, Android 9 or newer.</p>
+</div>
+</header>
+<main>
+<section class="wrap" id="chains" aria-labelledby="c-h">
+<h2 id="c-h">Three buttons, ten catastrophes</h2>
+<p class="say">Y is light, Z is heavy, F is the Force. End a chain with F and something terrible happens. These are the game's own combos: try one, or tap a name.</p>
+<div class="screen"><img id="film" src="pictures/sw-dragon-still.webp" alt="Gameplay of the chosen combo" width="480" height="210"></div>
+<div class="told" aria-live="polite"><h3 id="tn">Your move</h3><p id="tt">Press Y, Y, Y, F.</p></div>
+<div class="pad"><div><button type="button" data-p="Y" aria-label="Light attack">Y</button><span>Light</span></div><div><button type="button" data-p="Z" aria-label="Heavy attack">Z</button><span>Heavy</span></div><div><button type="button" data-p="F" aria-label="Force attack">F</button><span>Force</span></div></div>
+<ul class="chains">
+<li><button type="button" data-k="storm" data-c="YYF"><span class="keys">Y Y F</span><span>Crimson Cyclone</span></button></li>
+<li><button type="button" data-k="fist" data-c="YZF"><span class="keys">Y Z F</span><span>Hand of the Force</span></button></li>
+<li><button type="button" data-k="burst" data-c="ZZF"><span class="keys">Z Z F</span><span>Grave Geysers</span></button></li>
+<li><button type="button" data-k="hole" data-c="ZYF"><span class="keys">Z Y F</span><span>Singularity</span></button></li>
+<li><button type="button" data-k="dragon" data-c="YYYF"><span class="keys">Y Y Y F</span><span>Spirit Serpent</span></button></li>
+<li><button type="button" data-k="quake" data-c="ZFF"><span class="keys">Z F F</span><span>Fire Quake</span></button></li>
+<li><button type="button" data-k="lance" data-c="YFF"><span class="keys">Y F F</span><span>Frost Lance</span></button></li>
+<li><button type="button" data-k="blades" data-c="FYF"><span class="keys">F Y F</span><span>Prism Halo</span></button></li>
+<li><button type="button" data-k="chain" data-c="FFF"><span class="keys">F F F</span><span>Blood Chain</span></button></li>
+<li><button type="button" data-k="meteor" data-c="FZF"><span class="keys">F Z F</span><span>Fire Meteors</span></button></li>
+</ul>
+<p class="meta" style="margin-top:1.25rem">The name and color change with your class. In the game you start with four and learn the other six.</p>
+</section>
+<section id="worlds" aria-labelledby="w-h">
+<div class="wrap"><h2 id="w-h">Pick a place to die</h2><p class="say">Twelve open planets with regions, weather and towns of their own. Eight quests and a boss on each, and a dungeon under every one with a lord who guards something found nowhere else. Swipe to travel.</p></div>
+<ul class="worlds" tabindex="0" aria-label="The twelve planets">
+<li><img src="pictures/sw-p0.webp" alt="Tatooine in the game" width="760" height="360" loading="lazy"><h3>Tatooine</h3><p>Twin suns, old wrecks, and something under the sand.</p><p class="under">Below it: The krayt burrow</p></li>
+<li><img src="pictures/sw-p1.webp" alt="Hoth in the game" width="760" height="360" loading="lazy"><h3>Hoth</h3><p>Ice underfoot, so you slide. The Empire is listening.</p><p class="under">Below it: Echo caverns</p></li>
+<li><img src="pictures/sw-p2.webp" alt="Geonosis in the game" width="760" height="360" loading="lazy"><h3>Geonosis</h3><p>A hive under red rock. It builds droids, and it bites.</p><p class="under">Below it: The hive deeps</p></li>
+<li><img src="pictures/sw-p3.webp" alt="Dathomir in the game" width="760" height="360" loading="lazy"><h3>Dathomir</h3><p>Red mist and witch-fire. The dead do not stay down.</p><p class="under">Below it: The witch catacombs</p></li>
+<li><img src="pictures/sw-p4.webp" alt="Mustafar in the game" width="760" height="360" loading="lazy"><h3>Mustafar</h3><p>Rivers of fire. Do not stand in the bright parts.</p><p class="under">Below it: The sunken forge</p></li>
+<li><img src="pictures/sw-p5.webp" alt="Korriban in the game" width="760" height="360" loading="lazy"><h3>Korriban</h3><p>The valley of the dark lords. One of them is awake.</p><p class="under">Below it: Tomb of the first lord</p></li>
+<li><img src="pictures/sw-p6.webp" alt="Death Star in the game" width="760" height="360" loading="lazy"><h3>Death Star</h3><p>Cold durasteel decks, red alarms, and a green eye overhead.</p><p class="under">Below it: Detention Block X</p></li>
+<li><img src="pictures/sw-p7.webp" alt="Star Destroyer in the game" width="760" height="360" loading="lazy"><h3>Star Destroyer</h3><p>A triangle of iron drifting above the stars. Blue engines roar below.</p><p class="under">Below it: The Lower Reactor</p></li>
+<li><img src="pictures/sw-p8.webp" alt="Naboo in the game" width="760" height="360" loading="lazy"><h3>Naboo</h3><p>Emerald hills, sandstone domes, and waterfalls catching the sun.</p><p class="under">Below it: The Submerged City</p></li>
+<li><img src="pictures/sw-p9.webp" alt="Dagobah in the game" width="760" height="360" loading="lazy"><h3>Dagobah</h3><p>Thick green mist, knotted roots, and something watching from the water.</p><p class="under">Below it: Cave of Evil</p></li>
+<li><img src="pictures/sw-p10.webp" alt="Endor in the game" width="760" height="360" loading="lazy"><h3>Endor</h3><p>The green forest of Return of the Jedi. Sunbeams under giant trees.</p><p class="under">Below it: The Bunker Vault</p></li>
+<li><img src="pictures/sw-p11.webp" alt="Felucia in the game" width="760" height="360" loading="lazy"><h3>Felucia</h3><p>Giant fungi glow in every colour. Everything here is alive, and hungry.</p><p class="under">Below it: The Mycelium Deep</p></li>
+</ul>
+</section>
+<section class="wrap" aria-labelledby="f-h">
+<h2 id="f-h">A fight you play with your hands</h2>
+<div class="two">
+<div><h3>Your blade catches fire for you</h3><p>About half the blaster bolts that reach you are knocked back at whoever shot them, without a button. Three upgrades make it happen more often, from any side, and hit harder.</p></div>
+<div><h3>Pick them up and throw them</h3><p>Touch an enemy to lift them with the Force. Drag them where you want them, then flick them into their friends.</p></div>
+<div><h3>Finish it properly</h3><p>When a leader is about to fall, time slows and a few keys flash. Hit them all for the ending they deserve. Miss, and they get back up.</p></div>
+<div><h3>Lock blades</h3><p>Strike at the same moment as another duelist and the sabers catch. Now it's a shoving match.</p></div>
+</div>
+</section>
+<section class="wrap" aria-labelledby="s-h">
+<h2 id="s-h">Twelve ways to hold a saber</h2>
+<p class="say">Each style has its own strikes, stance and price. Learn them with skill points and switch in the middle of a fight.</p>
+<dl>
+<div><dt>Shii-Cho</dt><dd>The first form. Wide, honest cuts with no weakness.</dd></div>
+<div><dt>Makashi</dt><dd>The duelist. Quick thrusts, more critical hits, and you push harder in a blade lock.</dd></div>
+<div><dt>Soresu</dt><dd>The wall. Deflecting is far easier, guarding is free and covers your back. Strikes are 8% weaker.</dd></div>
+<div><dt>Ataru</dt><dd>The acrobat. You leap into every chain and get one more jump. You take 10% more harm.</dd></div>
+<div><dt>Djem So</dt><dd>The hammer. Slow, crushing strikes. After a deflection the next one hits twice as hard.</dd></div>
+<div><dt>Niman</dt><dd>The balance. The third cut throws a fist of force, and combos are stronger and cheaper.</dd></div>
+<div><dt>Juyo</dt><dd>The fury. Five fast cuts that grow stronger with every hit in your chain. You take 18% more harm.</dd></div>
+<div><dt>Jar&#x27;Kai</dt><dd>A blade in each hand. Four quick cuts from both sides. Deflecting is a little harder.</dd></div>
+<div><dt>Saberstaff</dt><dd>A blade at both ends. Every strike reaches behind you, too.</dd></div>
+<div><dt>Shien</dt><dd>The backhand. You hold the blade reversed: strikes reach behind you, and shots you send back hit far harder.</dd></div>
+<div><dt>Trákata</dt><dd>The trick. Your blade goes out and comes back behind their guard. Guards and shields cannot stop its cuts.</dd></div>
+<div><dt>Vaapad</dt><dd>The edge of darkness. Every hit gives back a little health and more power. You take 14% more harm.</dd></div>
+</dl>
+</section>
+<section class="wrap" aria-labelledby="a-h">
+<h2 id="a-h">They are waiting in the arena</h2>
+<p class="names">Count&nbsp;Dooku, Qui-Gon&nbsp;Jinn, Darth&nbsp;Maul, General&nbsp;Grievous, Obi-Wan&nbsp;Kenobi, Mace&nbsp;Windu, Anakin&nbsp;Skywalker, Darth&nbsp;Vader.</p>
+<h3>And in the Beast Pit</h3>
+<p class="names beasts">Acklay, Reek, Nexu&nbsp;Alpha, Rancor&nbsp;King, Krayt&nbsp;Elder.</p>
+</section>
+<section class="wrap" aria-labelledby="b-h">
+<h2 id="b-h">Become a problem</h2>
+<div class="two">
+<div><h3>Someone of your own</h3><p>Sith, Jedi, Grey, Mandalorian or Nightsister. 12 peoples, from Twi'lek to Wookiee, each with a gift. Choose build, skin, hair, horns and robe.</p></div>
+<div><h3>A saber nobody else has</h3><p>49 blades, and a forge to change the hilt, crystal, emitter, grip and pommel. Every part shows on the weapon in your hand.</p></div>
+<div><h3>A bag full of trouble</h3><p>41 armour sets and 93 accessories, from Common to Etheric. Craft at one table, brew elixirs at the other, and combine what you don't need.</p></div>
+<div><h3>A ship, eventually</h3><p>Start with the Scrap Copter and work up through eight ships to win twelve space battles.</p></div>
+</div>
+</section>
+<section class="end" aria-labelledby="d-h"><div class="wrap">
+<h2 id="d-h">It is meant to be hard</h2>
+<p class="say">No ads, no purchases, no account. It asks for no permissions, so it can't even go online. The whole game is smaller than one photo, and a quality setting keeps it smooth on slow phones.</p>
+<a class="btn" href="https://github.com/apotheon369-lang/sith-os/releases/latest/download/Starwake-0.19.3.apk">Download Starwake</a>
+<p class="meta">Version 0.19.3, 726 KB. <a href="index.html#install">How to install</a></p>
+</div></section>
+</main>
+<footer><div class="wrap"><p><a href="index.html">Sith OS and the other apps</a></p><p>Pictures and clips are drawn by the game's own code; its menus and buttons are left out. Starwake is a fan-made project. It isn't connected to or endorsed by Lucasfilm or Disney.</p></div></footer>
+<script>
+(function(){
+  var C={"YYF": ["storm", "Crimson Cyclone", "A whirlwind walks forward, lifts what it meets and grinds it up.", "Korriban"], "YZF": ["fist", "Hand of the Force", "A giant fist goes through everybody in front of you.", "Naboo"], "ZZF": ["burst", "Grave Geysers", "Pillars burst from the ground, one after another.", "Dathomir"], "ZYF": ["hole", "Singularity", "Everyone nearby is dragged into one point, and it blows.", "Felucia"], "YYYF": ["dragon", "Spirit Serpent", "A serpent of pure force hunts whoever is near.", "Dagobah"], "ZFF": ["quake", "Fire Quake", "The ground splits to both sides and throws everyone up.", "Mustafar"], "YFF": ["lance", "Frost Lance", "A beam straight ahead, through everything.", "Hoth"], "FYF": ["blades", "Prism Halo", "Blades of light circle you for four seconds.", "Star Destroyer"], "FFF": ["chain", "Blood Chain", "Lightning jumps from one enemy to the next.", "Death Star"], "FZF": ["meteor", "Fire Meteors", "The sky falls on them.", "Tatooine"]};
+  var film=document.getElementById('film'),tn=document.getElementById('tn'),tt=document.getElementById('tt'),keys='',still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  var list=[].slice.call(document.querySelectorAll('.chains button'));
+  function play(c){
+    var d=C[c];keys='';
+    film.src='pictures/sw-'+d[0]+(still?'-still':'')+'.webp';film.alt='Gameplay: '+d[1]+' on '+d[3];
+    tn.textContent=d[1];tt.textContent=d[2];
+    list.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.c===c));});
+  }
+  function press(k){
+    keys=(keys+k).slice(-4);
+    var c=C[keys]?keys:C[keys.slice(-3)]?keys.slice(-3):'';
+    if(c){play(c);return;}
+    tn.textContent=keys.split('').join(' ');
+    tt.textContent=k==='F'&&keys.length>2?'Nothing answers that one. Try Y Y F.':'Keep going. End it with F.';
+    if(k==='F'&&keys.length>3)keys='';
+  }
+  document.querySelectorAll('.pad button').forEach(function(b){b.addEventListener('click',function(){press(b.dataset.p);});});
+  list.forEach(function(b){b.setAttribute('aria-pressed','false');b.addEventListener('click',function(){play(b.dataset.c);film.scrollIntoView({block:'nearest'});});});
+})();
+</script>
+</body>
+</html>
