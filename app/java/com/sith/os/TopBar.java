@@ -73,8 +73,26 @@ final class TopBar extends View {
     }
     private static void hide(Activity a, boolean hide) {
         WindowInsetsController k = a.getWindow().getInsetsController(); if (k == null) return;
-        k.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        // Not the transient kind: Android slides those over ours without telling us, and both show at once
+        k.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
         if (hide) k.hide(WindowInsets.Type.statusBars()); else k.show(WindowInsets.Type.statusBars());
+    }
+
+    private boolean over;
+    /** The same bar for a window of its own above Android's, in every app. It steps aside whenever Android's bar is
+     *  hidden: full screen video, games, and our own screens, which wear theirs. */
+    static View over(Context c) {
+        final TopBar bar = new TopBar(c); bar.over = true;
+        FrameLayout strip = new FrameLayout(c); strip.addView(bar, new FrameLayout.LayoutParams(-1, -1));
+        strip.setOnApplyWindowInsetsListener((v, in) -> {
+            bar.holes(in.getDisplayCutout()); bar.setVisibility(in.isVisible(WindowInsets.Type.statusBars()) ? VISIBLE : GONE);
+            bar.arrange(); return in;
+        });
+        return strip;
+    }
+    private void holes(DisplayCutout cut) {
+        left = cut == null ? 0 : cut.getSafeInsetLeft(); right = cut == null ? 0 : cut.getSafeInsetRight(); holeL = holeR = 0;
+        if (cut != null) { Rect r = cut.getBoundingRectTop(); if (!r.isEmpty()) { holeL = r.left; holeR = r.right; } }
     }
 
     private Boolean split; private int tall, left, right, holeL, holeR;
@@ -86,12 +104,24 @@ final class TopBar extends View {
         int bars = WindowInsets.Type.statusBars(); DisplayCutout cut = in.getDisplayCutout();
         int base = Math.max(in.getInsetsIgnoringVisibility(bars).top, cut == null ? 0 : cut.getSafeInsetTop());
         int h = Math.max(base, T.dp(LEAST)) + T.dp(EXTRA);
-        left = cut == null ? 0 : cut.getSafeInsetLeft(); right = cut == null ? 0 : cut.getSafeInsetRight(); holeL = holeR = 0;
-        if (cut != null) { Rect r = cut.getBoundingRectTop(); if (!r.isEmpty()) { holeL = r.left; holeR = r.right; } }
-        setVisibility(in.isVisible(bars) ? GONE : VISIBLE);
+        holes(cut);
+        setVisibility(VISIBLE); guest(a, in.isVisible(bars));
         if (h != tall) { tall = h; ViewGroup.LayoutParams p = getLayoutParams(); if (p != null) { p.height = h; setLayoutParams(p); } }
         arrange(); Insets top = Insets.of(0, h, 0, 0);
         return new WindowInsets.Builder(in).setInsets(bars, top).setInsetsIgnoringVisibility(bars, top).build();
+    }
+
+    /** Android's own bar is up after a swipe: only our background stays under it, until it is sent away again. */
+    private boolean bare; private Runnable away;
+    private void guest(final Activity a, boolean here) {
+        if (bare != here) { bare = here; invalidate(); }
+        if (away == null) away = () -> { if (bare && hasWindowFocus() && !a.isInMultiWindowMode()) hide(a, true); };
+        removeCallbacks(away); if (here) postDelayed(away, 1500);
+    }
+    /** Back from the pulled down shade or a dialog. */
+    @Override public void onWindowFocusChanged(boolean on) {
+        super.onWindowFocusChanged(on);
+        if (away == null) return; removeCallbacks(away); if (on && bare) postDelayed(away, 400);
     }
 
     // What it shows
@@ -123,7 +153,7 @@ final class TopBar extends View {
         Shader blade = new LinearGradient(0, mid - u, 0, mid + u, new int[]{hi, T.EMBER, lo}, new float[]{0, .42f, 1}, Shader.TileMode.CLAMP);
         ink.setShader(blade); pour.setShader(blade); line.setShader(blade);
         fill.setShader(new LinearGradient(0, mid - u, 0, mid + u, T.CRIMSON, T.BLOOD, Shader.TileMode.CLAMP));
-        back.setShader(new LinearGradient(0, 0, 0, h, T.alpha(Forge.mix(T.VOID, T.BLOOD, .10f), .96f), T.alpha(Forge.mix(T.VOID, T.BLOOD, .42f), .86f), Shader.TileMode.CLAMP));
+        back.setShader(new LinearGradient(0, 0, 0, h, T.alpha(Forge.mix(T.VOID, T.BLOOD, .10f), over ? 1 : .96f), T.alpha(Forge.mix(T.VOID, T.BLOOD, .42f), over ? 1 : .86f), Shader.TileMode.CLAMP));
         edge.setShader(new LinearGradient(0, 0, w, 0, new int[]{T.CRIMSON, T.EMBER, T.alpha(T.CRIMSON, .25f), T.EMBER, T.CRIMSON}, new float[]{0, .2f, .5f, .8f, 1}, Shader.TileMode.CLAMP));
         // the camera sits in the middle; without one the bar still leaves the middle free
         float hl = holeL > 0 ? holeL : w / 2f, hr = holeR > 0 ? holeR : w / 2f, gap = GAP * d;
@@ -170,6 +200,7 @@ final class TopBar extends View {
     @Override protected void onDraw(Canvas k) {
         float d = T.dp(100) / 100f, w = getWidth(), h = getHeight();
         k.drawRect(0, 0, w, h, back); k.drawRect(0, h - 2 * d, w, h, edge);
+        if (bare) return;
         size(ink, clockSize, .075f); k.drawText(clock, clockX, mid + clockSize * .36f, ink);
         for (int i = 0; i < shown; i++) k.drawBitmap(icons.get(i), iconX + i * (ICON + GAP) * d, mid - ICON * d / 2, pour);
         if (!more.isEmpty()) { size(ink, 12 * d, .075f); k.drawText(more, moreX, mid + 12 * d * .36f, ink); }

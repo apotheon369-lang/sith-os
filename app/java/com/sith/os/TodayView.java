@@ -41,7 +41,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 
-/** Page left of home: greeting and date, next calendar events, quick note, media, and Linux shortcuts. */
+/** Page left of home: greeting and date, Sith Empire, next calendar events, quick note and media. */
 class TodayView extends ScrollView implements Live {
     private static final int REQ_CALENDAR = 4101;
     private static final long DAY_MS = 24L * 60L * 60L * 1000L;
@@ -132,6 +132,7 @@ class TodayView extends ScrollView implements Live {
 
         content.addView(header, sectionLp(0));
         content.addView(new SithBar(c, h, ""), sectionLp(16));
+        empire = new EmpireCard(c, h); content.addView(empire, sectionLp(16));
         widgets = new Widgets(c, h); content.addView(widgets, sectionLp(16));
 
         // 2. Calendar card
@@ -203,33 +204,12 @@ class TodayView extends ScrollView implements Live {
         mediaCard = new MediaCard(c, h);
         content.addView(mediaCard, sectionLp(16));
 
-        // 5. Linux card (kept low for one-handed reach)
-        LinearLayout linuxCard = makeCard(c);
-        linuxCard.addView(makeCardHeader(c, "terminal", "Linux", null));
-
-        LinearLayout row1 = makeButtonRow(c);
-        row1.addView(makeLinuxButton(c, "Claude", "claude"), buttonLp(true));
-        row1.addView(makeLinuxButton(c, "agy", "agy"), buttonLp(false));
-        LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        r1Lp.topMargin = T.dp(12);
-        linuxCard.addView(row1, r1Lp);
-
-        LinearLayout row2 = makeButtonRow(c);
-        row2.addView(makeLinuxButton(c, "Codex", "codex"), buttonLp(true));
-        row2.addView(makeLinuxButton(c, "Sith Empire", "sith-empire"), buttonLp(false));
-        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        r2Lp.topMargin = T.dp(8);
-        linuxCard.addView(row2, r2Lp);
-
-        content.addView(linuxCard, sectionLp(16));
-
         updateGreeting();
         syncNoteFromStore();
     }
 
     private final Widgets widgets;
+    private final EmpireCard empire;
     @Override public void onShow() {
         showing = true;
         applyInsets();
@@ -237,7 +217,7 @@ class TodayView extends ScrollView implements Live {
         if (!noteEdit.hasFocus() && !noteDirty) syncNoteFromStore();
         loadCalendar();
         registerTimeReceiver();
-        mediaCard.onShow(); widgets.show();
+        mediaCard.onShow(); widgets.show(); empire.show();
     }
 
     @Override public void onHide() {
@@ -251,7 +231,7 @@ class TodayView extends ScrollView implements Live {
             InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(getWindowToken(), 0);
         }
-        mediaCard.onHide(); widgets.hide();
+        mediaCard.onHide(); widgets.hide(); empire.hide();
     }
 
     @Override public void onApps() {
@@ -651,60 +631,10 @@ class TodayView extends ScrollView implements Live {
         return row;
     }
 
-    private LinearLayout makeButtonRow(Context c) {
-        LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        return row;
-    }
-
-    private LinearLayout makeLinuxButton(Context c, final String title, final String command) {
-        LinearLayout btn = new LinearLayout(c);
-        btn.setOrientation(LinearLayout.HORIZONTAL);
-        btn.setGravity(Gravity.CENTER_VERTICAL);
-        btn.setMinimumHeight(T.dp(56));
-        btn.setPadding(T.dp(12), T.dp(10), T.dp(12), T.dp(10));
-        btn.setBackground(T.plate(18));
-
-        ImageView icon = new ImageView(c);
-        icon.setImageDrawable(new Glyph("terminal", T.CRIMSON));
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(T.dp(18), T.dp(18));
-        iconLp.rightMargin = T.dp(10);
-        btn.addView(icon, iconLp);
-
-        LinearLayout labels = new LinearLayout(c);
-        labels.setOrientation(LinearLayout.VERTICAL);
-        TextView t = T.text(c, title, 14, T.INK);
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        labels.addView(t);
-
-        TextView sub = T.text(c, command, 12, T.DIM);
-        sub.setSingleLine(true);
-        sub.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        subLp.topMargin = T.dp(2);
-        labels.addView(sub, subLp);
-
-        btn.addView(labels, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        T.tap(btn, new Runnable() {
-            @Override public void run() { h.terminal(title, command); }
-        });
-        return btn;
-    }
-
     private static LinearLayout.LayoutParams sectionLp(int topDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = T.dp(topDp);
-        return lp;
-    }
-
-    private static LinearLayout.LayoutParams buttonLp(boolean left) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        if (left) lp.rightMargin = T.dp(4);
-        else lp.leftMargin = T.dp(4);
         return lp;
     }
 

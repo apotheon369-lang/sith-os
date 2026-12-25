@@ -21,12 +21,15 @@ import android.widget.Toast;
 public class Sentinel extends AccessibilityService {
     /** Settings.Global key the Linux side checks before every tap: 1 = hands off. */
     static final String PAUSE = "sith_claude_paused";
+    /** Store key: our top bar over Android's in every app. */
+    static final String BAR = "barEverywhere";
+    static boolean on() { return live != null; }
     private static final int RED = 0xFFE0122F; // a warning: red in every theme
     private static final long FORGET = 4 * 60_000;
     private static Sentinel live;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable forget = this::hide;
-    private View frame; private TextView pill;
+    private View frame, strip; private TextView pill; private Store store;
     private AccessibilityButtonController.AccessibilityButtonCallback button;
 
     /** Shows the sign with this text; null hides it. False when the service is off. */
@@ -42,7 +45,45 @@ public class Sentinel extends AccessibilityService {
         };
         getAccessibilityButtonController().registerAccessibilityButtonCallback(button);
         registerReceiver(dark, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF));
+        android.content.IntentFilter f = new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF);
+        f.addAction(android.content.Intent.ACTION_SCREEN_ON); f.addAction(android.content.Intent.ACTION_USER_PRESENT); registerReceiver(face, f);
+        store = new Store(this); store.onChange(changed); bar();
     }
+    // Our top bar in every app. Never over the lock screen, and never over the stop button.
+    private final Runnable bar = this::bar, forged = () -> { T.init(this); unbar(); bar(); };
+    private final android.content.BroadcastReceiver face = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, android.content.Intent i) { if (android.content.Intent.ACTION_SCREEN_OFF.equals(i.getAction())) unbar(); else { bar(); main.postDelayed(bar, 500); } }
+    };
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener changed = (p, k) -> {
+        if (BAR.equals(k)) main.post(bar);
+        else if (k != null && (k.equals(Forge.THEME) || java.util.Arrays.asList(Forge.SLOTS).contains(k))) { main.removeCallbacks(forged); main.postDelayed(forged, 600); }
+    };
+    private void bar() {
+        android.app.KeyguardManager lock = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        android.os.PowerManager power = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        boolean want = android.os.Build.VERSION.SDK_INT >= 30 && live == this && store != null && store.get(BAR, true) && frame == null
+            && (lock == null || !lock.isKeyguardLocked()) && (power == null || power.isInteractive());
+        if (!want) { unbar(); return; }
+        if (strip != null) return;
+        int keep = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(-1, barHeight(), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, keep, PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.TOP | Gravity.LEFT; p.setFitInsetsTypes(0); p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; p.setTitle("SithTopBar");
+        View v = TopBar.over(this);
+        try { ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(v, p); strip = v; } catch (RuntimeException e) { android.util.Log.w("SithOS", "top bar", e); }
+    }
+    private void unbar() {
+        if (strip == null) return; View v = strip; strip = null;
+        try { ((WindowManager) getSystemService(WINDOW_SERVICE)).removeViewImmediate(v); } catch (RuntimeException e) { android.util.Log.w("SithOS", "top bar", e); }
+    }
+    /** As tall as Android's own bar, so nothing of an app is covered. */
+    private int barHeight() {
+        int h = 0;
+        try { h = ((WindowManager) getSystemService(WINDOW_SERVICE)).getMaximumWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars()).top; }
+        catch (RuntimeException e) { /* the resource below */ }
+        if (h <= 0) { int id = getResources().getIdentifier("status_bar_height", "dimen", "android"); if (id != 0) h = getResources().getDimensionPixelSize(id); }
+        return h > 0 ? h : T.dp(28);
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); if (strip != null) { unbar(); main.post(bar); } }
     /** The screen went dark: the lock face waits under it. During a call the ear turns the screen off, so not then. */
     private final android.content.BroadcastReceiver dark = new android.content.BroadcastReceiver() {
         @Override public void onReceive(Context c, android.content.Intent i) {
@@ -56,7 +97,8 @@ public class Sentinel extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
     @Override public void onInterrupt() {}
     @Override public void onDestroy() {
-        hide(); if (live == this) live = null;
+        if (live == this) live = null; hide(); unbar(); main.removeCallbacksAndMessages(null); if (store != null) store.off(changed);
+        try { unregisterReceiver(face); } catch (IllegalArgumentException e) { /* never connected */ }
         try { unregisterReceiver(dark); } catch (IllegalArgumentException e) { /* never connected */ }
         if (button != null) getAccessibilityButtonController().unregisterAccessibilityButtonCallback(button);
         super.onDestroy();
@@ -71,6 +113,7 @@ public class Sentinel extends AccessibilityService {
     private void show(String text) {
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (frame == null) {
+            unbar();
             int keep = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
             WindowManager.LayoutParams f = new WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 keep | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT);
@@ -92,6 +135,7 @@ public class Sentinel extends AccessibilityService {
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (frame != null) { wm.removeView(frame); frame = null; }
         if (pill != null) { wm.removeView(pill); pill = null; }
+        main.post(bar);
     }
     /** A crimson glow along the screen's edges. */
     private static final class Frame extends View {

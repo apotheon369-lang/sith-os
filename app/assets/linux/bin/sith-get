@@ -9,7 +9,9 @@ case "$1" in claude|codex|agy|node) [ -n "$cx" ] || { echo "$1 isn't made for 32
 gh() { curl -fL --progress-bar -o "$tmp/a.tgz" "https://github.com/$1/releases/latest/download/$2"; }
 case "$1" in
   claude) echo "Installing Claude Code"; curl -fsSL https://claude.ai/install.sh -o "$tmp/i.sh"; bash "$tmp/i.sh" ;;
-  codex) echo "Installing Codex"; gh openai/codex codex-$cx-unknown-linux-musl.tar.gz; tar xzf "$tmp/a.tgz" -C "$tmp"; install -m755 "$tmp/codex-$cx-unknown-linux-musl" "$bin/codex" ;;
+  codex) echo "Installing Codex"  # two programs: without the second, Codex signs in but can't run a command or edit a file
+       for x in codex codex-code-mode-host; do gh openai/codex $x-$cx-unknown-linux-musl.tar.gz; tar xzf "$tmp/a.tgz" -C "$tmp"; done
+       for x in codex-code-mode-host codex; do install -m755 "$tmp/$x-$cx-unknown-linux-musl" "$bin/$x"; done ;;
   agy) echo "Installing Antigravity"; gh google-antigravity/antigravity-cli agy_cli_linux_$ag.tar.gz; mkdir "$tmp/x"; tar xzf "$tmp/a.tgz" -C "$tmp/x"; rm -rf /opt/agy; mv "$tmp/x" /opt/agy
        f=$(find /opt/agy -type f \( -name agy -o -name antigravity \) | head -1); [ -n "$f" ]; chmod 755 "$f"; ln -sf "$f" "$bin/agy" ;;
   node) echo "Installing Node.js, for plugins that need npm or npx"; base=https://nodejs.org/dist/latest-v22.x; line=$(curl -fsSL $base/SHASUMS256.txt | grep "linux-$nd.tar.xz$"); n=${line##* }

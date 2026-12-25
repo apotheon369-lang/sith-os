@@ -35,7 +35,7 @@ final class ForgeSheet extends FrameLayout implements Live {
         ImageView x = new ImageView(c); x.setImageDrawable(new Glyph("close", T.INK)); x.setPadding(T.dp(12), T.dp(12), T.dp(12), T.dp(12)); x.setContentDescription("Close"); T.tap(x, h::dismiss);
         top.addView(x, new LinearLayout.LayoutParams(T.dp(48), T.dp(48))); col.addView(top);
         sample = column(); sample.setPadding(T.dp(18), T.dp(16), T.dp(18), T.dp(16)); gap(sample, 12);
-        LinearLayout bar = row(); String[] n = {"Themes", "Fonts", "Lock screen"};
+        LinearLayout bar = row(); String[] n = {"Themes", "Fonts", "Lock and bar"};
         for (int i = 0; i < 3; i++) { final int k = i; tabs[i] = chip(n[i], () -> { tab = k; fill(); }); bar.addView(tabs[i], chipAt()); }
         gap(bar, 14);
         stage = new FrameLayout(c); LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, 0, 1); sl.topMargin = T.dp(12); col.addView(stage, sl);
@@ -121,7 +121,18 @@ final class ForgeSheet extends FrameLayout implements Live {
         TextView a = chip("See it now", () -> h.start(new Intent(c, LockActivity.class))); lit(a, false); l.addView(a, new LinearLayout.LayoutParams(-1, T.dp(54)));
         TextView b = chip(on ? "On. Tap to turn off" : "Turn on", () -> { h.store().put(LockActivity.ON, !on); fill(); }); lit(b, !on); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, T.dp(54)); p.topMargin = T.dp(10); l.addView(b, p);
         TextView n = T.text(c, "It needs \"Claude stop button\" on in Accessibility settings, because that is the part that notices the screen turning off.", 13, T.DIM); n.setPadding(0, T.dp(16), 0, 0); l.addView(n);
-        stage.addView(l);
+        bar(l); android.widget.ScrollView s = new android.widget.ScrollView(c); s.setVerticalScrollBarEnabled(false); s.addView(l); stage.addView(s, new LayoutParams(-1, -1));
+    }
+    private void bar(LinearLayout l) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        final boolean on = h.store().get(Sentinel.BAR, true), ready = Sentinel.on();
+        TextView head = T.heading(c, "Top bar in every app", 18); head.setPadding(0, T.dp(28), 0, 0); l.addView(head);
+        TextView t = T.text(c, "Our bar covers Android's. Pulling down still works. It steps aside for full screen video and games.", 15, T.DIM); t.setLineSpacing(T.dp(4), 1); t.setPadding(0, T.dp(10), 0, T.dp(18)); l.addView(t);
+        TextView b = chip(on ? "On. Tap to turn off" : "Turn on", () -> { h.store().put(Sentinel.BAR, !on); fill(); }); lit(b, !on); l.addView(b, new LinearLayout.LayoutParams(-1, T.dp(54)));
+        if (ready) return;
+        TextView n = T.text(c, "Not showing yet: switch on \"Claude stop button\" in Accessibility settings. If Android calls it a restricted setting, open App info, tap the three dots, then \"Allow restricted settings\".", 13, T.EMBER); n.setPadding(0, T.dp(16), 0, T.dp(12)); l.addView(n);
+        TextView a = chip("Accessibility settings", () -> h.start(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))); lit(a, true); l.addView(a, new LinearLayout.LayoutParams(-1, T.dp(54)));
+        TextView i = chip("App info", () -> h.start(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + c.getPackageName())))); lit(i, false); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, T.dp(54)); p.topMargin = T.dp(10); l.addView(i, p);
     }
     private void forge() {
         int open = h.activity() instanceof MainActivity ? ((MainActivity) h.activity()).sessions() : 0;
